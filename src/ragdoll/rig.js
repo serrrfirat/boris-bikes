@@ -103,6 +103,10 @@ export function skinOf(b) {
     for (let j = 0; j < 4; j++) W[to(b.v[o + 20 + j])] = (W[to(b.v[o + 20 + j])] || 0) + b.v[o + 16 + j] / 255;
     for (const q in W) if (q >= 0 && W[q] > 0.42) L[q].push([0, 1, 2].map((j) => b.lo[j] + D.getUint16(o + j * 2, true) * k - b.J[q][j]));
   }
+  return shapesOf(L);
+}
+/** From the points on the skin of each of the 22 parts, measured from its joint: those that its shape is made of. */
+export function shapesOf(L) {
   return L.map((P, i) => {
     if (!LIMB.includes(stem(NAMES[i]))) return hullOf(P, null);
     const s = Math.max(1, Math.floor(P.length / 160));
