@@ -15,6 +15,7 @@ Every lit material takes part without being changed. three.js builds all its lit
 - **Corner shade** is stronger than measured (power 2.1 by day, 2.8 at night in `mOut`), so that feet and tyres stand on the ground where no sun or lamp throws a shadow.
 - **Glowing things at night** are raised in `chunks.js` by up to about 2.4 times. Very dark parts are left dark, or a shop window turns into flat paper, and pure colours (pink wheel, tail lamps) are hardly raised.
 
+- **Rain** (`src/light/rain.js`): two draws while it rains. Drops fall in a box round the rider and lean with the ride; splashes start on road and pavement, never on the river. Phones get about half of both. Splashes do not know about roofs, so they also start under arches and arcades.
 - **Lamps of vehicles** (`src/light/beams.js`): one draw of flat patches on the road, two dipped beams in front of each vehicle and a red one behind, brighter on the brake. They multiply the picture, so road grain and paint stay. Night only; `main.js` hands over the traffic with `sky.cars`.
 - **Leaves** take light from the lamp map from below at night, and light thrown back by sunny ground by day (`LIGHT` in `src/green/mat.js`).
 
