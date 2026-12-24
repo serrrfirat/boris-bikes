@@ -1,6 +1,6 @@
 // Rosie as the physics and the walkers' gait know her: the 22 joints of the game's other people, measured on her own body, and the way back from those to her skeleton.
 import * as THREE from 'three';
-import { REST, PAR, SIDE, RELAX } from './body.js';
+import { REST, PAR, SIDE, RELAX, FIST } from './body.js';
 import { INDEX, BONES } from './rig.js';
 import { shapesOf } from '../ragdoll/rig.js';
 
@@ -29,12 +29,23 @@ export function bonesFrom(hero, p, out = new Float32Array(22 * 12)) {
   for (let i = 0; i < 22; i++) { const b = AT[i], c = REST[b]; M.makeRotationFromQuaternion(B.q[b]); T.copy(c).applyQuaternion(B.q[b]).negate().add(B.p[b]); M.setPosition(T).premultiply(W); const e = M.elements; for (let r = 0; r < 3; r++) for (let k = 0; k < 4; k++) out[i * 12 + r * 4 + k] = e[k * 4 + r]; } return out;
 }
 
-/** Poses her by 22 such rows, in the space of hero.root. face: as Body.face() takes it. */
-export function follow(hero, m, face, at = 0) {
+/** Poses her by 22 such rows, in the space of hero.root. face: as Body.face() takes it. gait: { ph, go, run } if she is on foot, for arms that swing. */
+export function follow(hero, m, face, gait) {
+  const at = 0;
   const B = hero.body, q = B.q, I = INDEX, get = (i, o) => { const a = at + i * 12; M.set(m[a], m[a + 1], m[a + 2], 0, m[a + 4], m[a + 5], m[a + 6], 0, m[a + 8], m[a + 9], m[a + 10], 0, 0, 0, 0, 1); return o.setFromRotationMatrix(M).normalize(); };
   for (let i = 0; i < 22; i++) if (i !== 2) get(i, q[AT[i]]); q[I.spine].slerp(get(2, Q), .5); const c = REST[0]; B.p[0].set(...[0, 4, 8].map(r => m[at + r] * c.x + m[at + r + 1] * c.y + m[at + r + 2] * c.z + m[at + r + 3]));
-  between(B); chain(B); for (const s of 'LR') B.fingers(s, RELAX); if (face) B.face(face); B.commit();
+  between(B); chain(B); if (gait) swing(B, gait); for (const s of 'LR') B.fingers(s, gait?.run ? LOOSE : RELAX); if (face) B.face(face); B.commit();
 }
+/** Her own arms on foot. She was modelled with them held out from her sides, so those of the other people (people/pose.js) would swing far too wide and high on her. Each goes with the leg of the other side. */
+function swing(B, { ph, go, run }) {
+  const C = B.Q('chest'), mix = (a, b, k) => a + (b - a) * k; for (const [s, m] of [['L', -1], ['R', 1]]) {
+    const fw = (.5 + .5 * m * Math.cos(ph * Math.PI * 2 - .22)) * go + .5 * (1 - go), { la, lf } = SIDE[s], up = run ? mix(-.8, .3, fw) : mix(-.3, .24, fw) * go, bend = run ? mix(1.35, 1.75, fw) : mix(.16, .3 + .16 * go, fw), out = run ? .2 : .13, inw = run ? mix(.08, .42, fw) : .02;
+    const e = new THREE.Vector3(m * out, -Math.cos(up), -Math.sin(up)).normalize().multiplyScalar(la), w = new THREE.Vector3(-m * inw, -Math.cos(up + bend), -Math.sin(up + bend)).normalize().multiplyScalar(lf).add(e), pole = e.clone().addScaledVector(w, -.5).normalize().applyQuaternion(C), at = w.applyQuaternion(C).add(B.P('arm' + s));
+    B.arm(s, at, C.clone(), pole); B.arm(s, at, B.Q('fore' + s).clone(), pole);
+  }
+}
+/** Hands of somebody who runs: half closed. */
+const LOOSE = Object.fromEntries(Object.entries(RELAX).map(([f, a]) => [f, a.map((x, i) => x + (FIST[f][i] - x) * .5)]));
 /** The bones that only smooth a joint, halfway between their neighbours. */
 function between(B) {
   const q = B.q, I = INDEX; q[I.bag].copy(q[I.chest]); for (const n of ['lipU', 'lipD']) q[I[n]].copy(q[I.head]);

@@ -59,8 +59,8 @@ export class Spill {
   step(dt, tx, tz, free = false) {
     const p = this.p, S = this.streets, H = this.bike.hero, v = this.vel, k = 1 - Math.exp(-dt * 8); v[0] += (tx - v[0]) * k; v[1] += (tz - v[1]) * k; const x = p.x, z = p.z; p.x += v[0] * dt; p.z += v[1] * dt; if (!free) { S.resolve(p, .3); S.bumpPosts(p, .24); this.keepIn(p); }
     const m = Math.hypot(p.x - x, p.z - z), real = dt > 0 ? Math.min(m / dt, SPRINT) : 0, fast = real > 2.1; if (dt > 0 && m < 1) { v[0] = lerp(v[0], (p.x - x) / dt, .5); v[1] = lerp(v[1], (p.z - z) / dt, .5); } p.y = damp(p.y, S.height(p.x, p.z), 16, dt);
-    if (fast !== this.fast && this.k >= 1) { this.was = keep(H); this.k = 0; this.over = .16; } this.fast = fast; this.go = damp(this.go, real > .12 ? 1 : 0, real > .12 ? 11 : 7, dt); if (real > .02) this.ph = (this.ph + m / stride(real, 1.75) + 1) % 1;
-    solve(p.body, { ph: this.ph, v: real, go: this.go, t: this.t, seed: 3.7, scale: 1, gait: 1, run: fast, lean: clamp((real - RUN) * .06, 0, .15), look: 0, nod: 0, twist: 0, sip: 0, L: null, R: null }, this.out); H.root.position.set(p.x, p.y, p.z); H.root.quaternion.setFromAxisAngle(UP, -p.yaw); follow(H, this.out, face(this.t, 0)); if (this.k < 1) { this.k += dt / this.over; ease(H, this.was, this.k); }
+    if (fast !== this.fast && this.k >= 1) { this.was = keep(H); this.k = 0; this.over = .16; } this.fast = fast; this.go = damp(this.go, real > .12 ? 1 : 0, real > .12 ? 11 : 7, dt); const gait = fast ? (1.05 + real * .37) / stride(real) : 1; if (real > .02) this.ph = (this.ph + m / stride(real, 1.75, gait) + 1) % 1;
+    solve(p.body, { ph: this.ph, v: real, go: this.go, t: this.t, seed: 3.7, scale: 1, gait, stance: clamp(.36 - real * .02, .24, .32), run: fast, lean: clamp((real - RUN) * .06, 0, .15), look: 0, nod: 0, twist: 0, sip: 0, L: null, R: null }, this.out); H.root.position.set(p.x, p.y, p.z); H.root.quaternion.setFromAxisAngle(UP, -p.yaw); follow(H, this.out, face(this.t, 0), { ph: this.ph, go: this.go, run: fast }); if (this.k < 1) { this.k += dt / this.over; ease(H, this.was, this.k); }
   }
   /** E: if the bike is within reach she picks it up and gets on. */
   use() {
