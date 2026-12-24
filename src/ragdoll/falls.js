@@ -141,7 +141,7 @@ export class Falls {
     F.held.forEach((h, k) => out.set(times(A, times(F.m[holder(22 + k)], h)), (22 + k) * 12));
     return out;
   }
-  /** Moves everybody on. bike: { x, z, f: [x, z], v } or null; cars: { x, z, B: [x, z, dx, dz, half length, half width] }; others: more bikes, { id, x, z, f }. */
+  /** Moves everybody on. bike: { x, z, f: [x, z], v } or null; cars: { x, z, B: [x, z, dx, dz, half length, half width] }; others: more bikes, { id, x, z, f }, or cars, with half their length and width as hl and hw. */
   update(dt, bike, cars = [], others = []) {
     this.thump = 0;
     if (!this.L.length) {
@@ -158,7 +158,7 @@ export class Falls {
       if (near(o.x, o.z, 8)) {
         const k = 'rider ' + o.id;
         seen.add(k);
-        this.mover(k, [o.x, o.z, o.f[0], o.f[1], 0.86, 0.17], 0.12, 1.45, 12 * Math.min(dt, STEPS * DT)); // they ride on while this game stutters: without a limit the next push would be that of a train
+        this.mover(k, [o.x, o.z, o.f[0], o.f[1], o.hl || 0.86, o.hw || 0.17], o.hl ? 0.22 : 0.12, 1.45, (o.hl ? 20 : 12) * Math.min(dt, STEPS * DT)); // they ride on while this game stutters: without a limit the next push would be that of a train
       }
     for (const v of cars)
       if (v.B && near(v.x, v.z, 14)) {

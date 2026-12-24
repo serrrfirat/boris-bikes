@@ -45,7 +45,7 @@ Places are binary (`wire.mjs`); the rest is JSON.
 | game | `ears` `{on}` | whether this rider wants to hear voices, and be heard |
 | both | voice (binary) | a few pieces of Opus. Passed on to at most 40 m, and nobody hears more than six at once |
 | both | pedestrians (binary, first byte 254) | where the people are that this rider's game moves, five times a second, and now and then what they look like. Passed on to everybody who can see the rider |
-| both | `fall` `{id, turn, x, z, yaw, v, ph, bx, bz, bh, bv}` | this rider has knocked somebody over: who, where, and where the bike was. The server adds `by` |
+| both | `fall` `{id, turn, x, z, yaw, v, ph, bx, bz, bh, bv, hl, hw, gx, gz}` | this rider has knocked somebody over: who, where, and where the bike was, or the car that slid into them. The server adds `by` |
 | both | `bell` | rung, and heard by those nearby |
 
-A rider can still send false places if they set out to. They could turn up in odd spots, but riders pass through one another, so they cannot get in anybody's way. In the same way they could send false pedestrians near themselves, or knock over people within 30 m.
+A rider can still send false places if they set out to. They could turn up in odd spots, but riders pass through one another, so they cannot get in anybody's way. In the same way they could send false pedestrians near themselves, or knock over people within 70 m.

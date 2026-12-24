@@ -58,7 +58,7 @@ function crowd(r, data, now) {
 }
 /** One rider has knocked somebody over: the others see it too. */
 function fall(r, m, now) {
-  if (!r.at || now - (r.felled || 0) < 100 || !FALL.every(k => Number.isFinite(m[k])) || !(Math.hypot(m.x - r.at.x, m.z - r.at.z) < 30)) return; r.felled = now;
+  if (!r.at || !FALL.every(k => Number.isFinite(m[k])) || !(Math.hypot(m.x - r.at.x, m.z - r.at.z) < 70)) return; r.fells = Math.min(6, (r.fells ?? 6) + (now - (r.felled || now)) / 200); r.felled = now; if (r.fells < 1) return; r.fells--; // a car can hit several at once
   const q = { t: 'fall', by: r.id }; for (const k of FALL) q[k] = m[k]; for (const o of active) if (o !== r && o.people && o.met.has(r)) say(o, q);
 }
 

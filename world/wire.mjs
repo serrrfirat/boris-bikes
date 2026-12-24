@@ -49,5 +49,5 @@ export function unpackPeople(buf) {
 }
 /** Is this a whole message of that kind? b: Uint8Array */
 export const isPeople = b => b[0] === PEOPLE && b.length >= TOP && b[1] <= MOST_PEOPLE && b[2] <= MOST_PEOPLE && b.length === TOP + b[1] * LINE + b[2] * LOOK;
-/** Somebody is knocked over: who, their turn, place, heading, speed, how far into a stride; and place, heading and speed of the bike. */
-export const FALL = ['id', 'turn', 'x', 'z', 'yaw', 'v', 'ph', 'bx', 'bz', 'bh', 'bv'];
+/** Somebody is knocked over: who, their turn, place, heading, speed, how far into a stride; place, heading and speed of the bike, or of the car that slid into them; and for a car half its length and width (0 for a bike) and which way it slides (m/s). */
+export const FALL = ['id', 'turn', 'x', 'z', 'yaw', 'v', 'ph', 'bx', 'bz', 'bh', 'bv', 'hl', 'hw', 'gx', 'gz'];
