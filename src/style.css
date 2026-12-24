@@ -52,6 +52,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .err { position: absolute; inset: 0; background: var(--ink); display: grid; place-content: center; padding: 30px; text-align: center }
 @media (max-width: 640px) { .where { left: 12px; bottom: 14px; gap: 10px } .mini { width: 88px; height: 88px } .plate b { font-size: 18px } .plate { max-width: 56vw } .near { display: none } .speed { font-size: 42px; right: 16px; bottom: 16px } .top { right: 12px; top: 12px } .toast { top: 68px } .map > button { font-size: 12px; padding: 6px 7px 5px } .row > span { width: 100% } .card section { padding: 16px 18px 24px } }
 @media (prefers-reduced-motion: reduce) { #ui > * , .load { transition: none } }
+/* other people */
+.riders { position: absolute; inset: 0; overflow: hidden } .riders span { position: absolute; left: 0; top: 0; background: #14161ab8; padding: 3px 9px; border-radius: 12px; font-weight: 600; font-size: 14px; white-space: nowrap; will-change: transform }
+.row b { font-weight: 600 } .row em { font-style: normal; font-size: 15px; color: #55524a; user-select: text; -webkit-user-select: text; overflow-wrap: anywhere }
 /* hire, errands, camera */
 .trip { position: absolute; right: 26px; bottom: 84px; font-weight: 600; text-shadow: 0 1px 5px #000a; font-variant-numeric: tabular-nums }
 .goal { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; background: #14161ae0; padding: 10px 20px 10px 14px; max-width: calc(100vw - 32px) }
