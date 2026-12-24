@@ -27,7 +27,7 @@ While developing: `ORIGINS=http://localhost:5199 node world/server.mjs`, `npm ru
 
 ## Test it
 
-`npm test` here plays the server with pretend riders. `node test.mjs load 300` puts 300 riders in one crowd, which is the worst case, and prints the cost of the riders alone: about half of one processor, 112 MB, and 6 kB/s to each rider.
+`npm test` here plays the server with pretend riders. `node test.mjs load 300` puts 300 riders in one crowd, which is the worst case, and prints the cost: about 60% of one processor, 112 MB, and 23 kB/s to each rider, most of it pedestrians.
 
 `node tools/shared.mjs` in the main folder opens the real game twice and checks that both riders see the same people and the same falls. It needs a game built with `WORLD_URL=/world`, and Chrome.
 
