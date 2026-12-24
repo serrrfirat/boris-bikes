@@ -11,6 +11,7 @@ About 60 to 220 people are out around the rider. There are 26 different bodies, 
 | `src/people/pose.js` | Walking, running, standing, sitting and arm positions (`HOLD`) |
 | `src/people/crowd.js` | Loads the files; draws everyone |
 | `src/people.js` | Where people go: pavements, crossings, bus stops, pubs, cafes, benches, friends, the bell |
+| `src/ragdoll/` | People the bike runs into: they stumble, fall and get up. See [RAGDOLL.md](RAGDOLL.md) |
 | `src/people/statue.js` | One person as an ordinary still model, for the album or for your own model |
 
 ## Add a person
