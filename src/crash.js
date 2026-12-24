@@ -35,10 +35,10 @@ export class Crashes {
   speed(v, x, z) { const q = v.loose; if (!q) { const [fx, fz] = ahead(v); return [fx * v.v, fz * v.v]; } return [q.vx - q.w * (z - v.z), q.vz + q.w * (x - v.x)]; }
   /** The driver loses the car. */
   free(v) {
-    if (v.loose) { const q = v.loose; if (q.how !== 'slide') { const [fx, fz] = ahead(v); q.vx = fx * q.go; q.vz = fz * q.go; q.w = 0; } q.how = 'slide'; q.t = q.rest = 0; return q; }
+    if (v.loose) { const q = v.loose; if (q.how !== 'slide') { const [fx, fz] = ahead(v); q.vx = fx * q.go; q.vz = fz * q.go; q.w = 0; } q.how = 'slide'; q.t = q.rest = q.lost = 0; return q; }
     const [fx, fz] = ahead(v), T = this.t.types[v.t]; // whichever way a two-wheeler goes over
     v.stay = v.nt = v.to = v.by = v.bo = null; v.shy = v.duck = v.pull = v.wait = v.idle = 0;
-    return (v.loose = { how: 'slide', vx: fx * v.v, vz: fz * v.v, w: 0, t: 0, rest: 0, go: 0, gear: 1, tries: 0, tip: T.slow ? (v.hue < 0.5 ? 1 : -1) : 0, f: v.v });
+    return (v.loose = { how: 'slide', vx: fx * v.v, vz: fz * v.v, w: 0, t: 0, rest: 0, lost: 0, go: 0, gear: 1, tries: 0, tip: T.slow ? (v.hue < 0.5 ? 1 : -1) : 0, f: v.v });
   }
   /** Pushes car v with (jx, jz), in kg m/s, at the point (x, z). */
   shove(v, jx, jz, x, z, more = 1) { const T = this.t.types[v.t], q = this.free(v), m = mass(T); q.vx += jx / m; q.vz += jz / m; q.w = clamp(q.w + (((x - v.x) * jz - (z - v.z) * jx) / inertia(T)) * more, -SPIN, SPIN); }
@@ -55,7 +55,7 @@ export class Crashes {
     const j = (1.2 * close) / (this.give(v, x, z, nx, nz) + 1 / BIKE);
     if (j / mass(T) < 0.7 && !v.loose) { v.v *= 0.4; return true; } // a bus only brakes
     const tx = -nz, tz = nx, rub = clamp(dot(bx - cx, bz - cz, tx, tz) * BIKE * 0.5, -0.4 * j, 0.4 * j);
-    this.shove(v, -nx * j + tx * rub, -nz * j + tz * rub, x, z, 2.1);
+    this.shove(v, -nx * j + tx * rub, -nz * j + tz * rub, x, z, 2.8);
     return true;
   }
   /** Two cars. A driver who still follows the lane is as good as fixed unless it is a real hit. */
@@ -63,7 +63,7 @@ export class Crashes {
     const Ta = this.t.types[a.t], Tb = this.t.types[b.t], h = touch(box(a, Ta), box(b, Tb));
     if (!h) return;
     const { nx, nz, x, z } = h, [ax, az] = this.speed(a, x, z), [bx, bz] = this.speed(b, x, z), close = -dot(ax - bx, az - bz, nx, nz), ma = mass(Ta), mb = mass(Tb);
-    const held = !b.loose && (close < FIRM || (close * ma) / (ma + mb) < 0.6), kb = held ? 0 : 1 / mb, out = Math.max(0, h.deep - 0.01) / (1 / ma + kb);
+    const held = !b.loose && (close < FIRM || (close * ma) / (ma + mb) < 0.6), kb = held ? 0 : 1 / mb, out = clamp(h.deep - 0.01, 0, 0.25) / (1 / ma + kb);
     a.x += (nx * out) / ma; a.z += (nz * out) / ma;
     if (b.loose) { b.x -= nx * out * kb; b.z -= nz * out * kb; }
     if (close <= 0) return;
@@ -75,7 +75,7 @@ export class Crashes {
   }
   /** Something that does not move: (nx, nz) is the way out of it. */
   fixed(v, nx, nz, deep, x, z) {
-    v.x += nx * deep; v.z += nz * deep;
+    const out = Math.min(deep, 0.25); v.x += nx * out; v.z += nz * out; // bit by bit, or it would seem to jump
     const [cx, cz] = this.speed(v, x, z), close = -dot(cx, cz, nx, nz);
     if (close <= 0) return;
     const j = (1.2 * close) / this.give(v, x, z, nx, nz), tx = -nz, tz = nx, rub = clamp(-dot(cx, cz, tx, tz) / this.give(v, x, z, tx, tz), -0.35 * j, 0.35 * j);
@@ -97,7 +97,7 @@ export class Crashes {
     for (let i = V.length - 1; i >= 0; i--) {
       const v = V[i], q = v.loose, T = this.t.types[v.t];
       if (!q) continue;
-      q.t += dt;
+      q.t += dt; if (q.how !== 'slide') q.lost += dt; // seconds since it came to rest
       if (q.how === 'slide') this.slide(v, q, T, dt, V);
       else if (q.how === 'sit') { if (q.t > q.wait) this.start(v, q, T); }
       else this.home(v, q, T, dt, B, V);
@@ -136,24 +136,25 @@ export class Crashes {
     v.e = g.e; v.dir = dir; v.s = dir > 0 ? g.s : S.len[g.e] - g.s; v.from = -1; v.way = []; v.turns = [null]; v.end = v.side = v.pull = 0;
     this.t.plan(v, T); q.how = 'home'; q.go = 0; q.gear = 1; q.stuck = q.flips = 0;
   }
-  /** Could the car stand there? What it touches already only counts if it gets worse. */
-  room(v, T, x, z, yaw, B, V, tight) {
+  /** Could the car stand there? What it touches already only counts if it gets worse. ease 1: never mind posts, 2: only mind people. */
+  room(v, T, x, z, yaw, B, V, ease = 0) {
     const S = this.t.s, old = box(v, T), now = box(v, T, x, z, yaw), worse = (b) => { const h = touch(now, b); return h && h.deep > (touch(old, b)?.deep || 0) + 1e-3; };
     if (worse([B.x, B.z, 1, 0, 0.9, 0.9])) return false;
-    for (const o of V) if (o !== v && !o.gone && Math.hypot(o.x - x, o.z - z) < 14 && worse(box(o, this.t.types[o.t]))) return false;
+    if (ease < 2) for (const o of V) if (o !== v && !o.gone && Math.hypot(o.x - x, o.z - z) < 14 && worse(box(o, this.t.types[o.t]))) return false;
     for (const p of this.t.people.walkingOver) if (worse([p.x, p.z, 1, 0, 0.4, 0.4])) return false;
+    if (ease > 1) return true;
     for (const b of S.parking?.boxes.near(x, z, T.L / 2 + 1) || []) if (worse(b)) return false;
-    const l = Math.max(0, T.L / 2 - T.w), depth = (b) => { let m = 0; for (const s of [-l, 0, l]) { const p = { x: b[0] + b[2] * s, z: b[1] + b[3] * s }, c = [S.resolve(p, T.w), !tight && S.bumpPosts(p, T.w)]; for (const h of c) if (h) m = Math.max(m, h.hit); } return m; }, d = depth(now);
+    const l = Math.max(0, T.L / 2 - T.w), depth = (b) => { let m = 0; for (const s of [-l, 0, l]) { const p = { x: b[0] + b[2] * s, z: b[1] + b[3] * s }, c = [S.resolve(p, T.w), !ease && S.bumpPosts(p, T.w)]; for (const h of c) if (h) m = Math.max(m, h.hit); } return m; }, d = depth(now);
     return !d || d <= depth(old) + 1e-3;
   }
   /** Drives back into the lane, forwards and backwards by turns if the street is narrow. */
   home(v, q, T, dt, B, V) {
-    const t = this.t, S = t.s, a = {}, p = {};
+    const t = this.t, S = t.s, a = {}, p = {}, lax = q.lost > 13 ? 1 : 0;
     t.spot(v, 0, a); v.s = Math.max(0, v.s + clamp(dot(v.x - a.x, v.z - a.z, a.dx, a.dz), -1, 1));
     if (v.s >= S.len[v.e]) { if (v.way.length) { v.s -= S.len[v.e]; v.from = v.e * 2 + (v.dir > 0 ? 1 : 0); const n = v.way.shift(); v.turns.shift(); v.e = n >> 1; v.dir = n & 1 ? 1 : -1; } else v.s = S.len[v.e]; }
     t.plan(v, T); t.spot(v, 0, a);
     const side = dot(v.x - a.x, v.z - a.z, -a.dz, a.dx), off = angleTo(v.yaw, Math.atan2(a.dx, -a.dz));
-    if (Math.abs(side) < 0.7 + q.tries && Math.abs(off) < 0.25 + q.tries * 0.35 && q.gear > 0) { // less fussy each time it fails
+    if (Math.abs(side) < 0.7 + lax && Math.abs(off) < 0.25 + lax * 0.35 && q.gear > 0) {
      
       const [fx, fz] = ahead(v), h = T.L * 0.3; v.side = side; v.fx = v.x + fx * h; v.fz = v.z + fz * h; v.rx = v.x - fx * h; v.rz = v.z - fz * h;
       v.v = Math.max(0, q.go); v.loose = null; v.roll = v.y = v.brake = v.wait = v.idle = 0; return;
@@ -161,11 +162,11 @@ export class Crashes {
     const wb = T.L * 0.6, look = 3 + T.L * 0.7; t.spot(v, look, p);
     const aim = angleTo(v.yaw, Math.atan2(p.x - v.x, -(p.z - v.z))), most = T.slow ? 0.9 : 0.62;
     if (q.gear < 0) { q.keep -= dt; if (q.keep < 0 && Math.abs(aim) < 0.45) q.gear = 1; } // backs away for a moment, or it would meet the same thing again
-    const steer = q.gear > 0 ? clamp(Math.atan2(2 * wb * Math.sin(aim), look) * (Math.abs(aim) > 1.57 ? 9 : 1.3), -most, most) : -Math.sign(aim) * most;
+    const steer = q.gear > 0 ? clamp(Math.atan2(2 * wb * Math.sin(aim), look) * (Math.abs(aim) > 1.57 ? 9 : 1.3), -most, most) : (Math.abs(aim) < 0.45 ? (q.flips & 2 ? 1 : -1) : -Math.sign(aim)) * most; // straight on was blocked: try beside it
     q.go += clamp((q.gear > 0 ? 3.4 : -2.4) - q.go, -4 * dt, 3 * dt);
     const yaw = v.yaw + ((q.go * Math.tan(steer)) / wb) * dt, m = (v.yaw + yaw) / 2, x = v.x + Math.sin(m) * q.go * dt, z = v.z - Math.cos(m) * q.go * dt;
-    if (this.room(v, T, x, z, yaw, B, V, q.tries > 0 /* shut in behind bollards: squeezes past them in the end */)) { v.x = x; v.z = z; v.yaw = yaw; q.stuck = 0; return; }
+    if (this.room(v, T, x, z, yaw, B, V, q.lost > 13 ? 2 : q.lost > 6 || q.flips > 1 ? 1 : 0 /* shut in behind bollards, or worse: squeezes through in the end, so that no street stays blocked */)) { v.x = x; v.z = z; v.yaw = yaw; q.stuck = 0; return; }
     q.go = 0; q.stuck += dt;
-    if (q.stuck > 0.2) { q.gear = -q.gear; q.stuck = 0; q.keep = 0.8 + 0.3 * q.flips; if (++q.flips > 5) { q.how = 'sit'; q.t = 0; q.wait = 1.5; q.tries++; } }
+    if (q.stuck > 0.2) { q.gear = -q.gear; q.stuck = 0; q.keep = 0.8 + 0.2 * q.flips; if (++q.flips > 4) { q.how = 'sit'; q.t = 0; q.wait = 1.5; q.tries++; } }
   }
 }
