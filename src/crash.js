@@ -5,6 +5,7 @@ import { angleTo, clamp, damp, hash } from './data.js';
 const HARD = 3.5, // m/s between bike and car: less is a nudge, and the driver keeps going
   FIRM = 2.4, // the same between two cars
   BIKE = 420, // kg. A real bike and rider are a quarter of this and would hardly move a car, which is no fun
+  FOOT = 80, // kg, for the rider when she is off it (src/spill.js)
   FLOOR = 4.2, // m/s2 that locked wheels take off the speed
   SPIN = 5; // rad/s at most
 const dot = (a, b, c, d) => a * c + b * d;
@@ -52,9 +53,9 @@ export class Crashes {
     const [cx, cz] = this.speed(v, x, z), close = -dot(bx - cx, bz - cz, nx, nz);
     if (close < HARD) return false;
     this.smash = { car: v, v: close, nx, nz, cx, cz }; this.bang(x, z, close);
-    const j = (1.2 * close) / (this.give(v, x, z, nx, nz) + 1 / BIKE);
+    const kg = this.t.afoot ? FOOT : BIKE, j = (1.2 * close) / (this.give(v, x, z, nx, nz) + 1 / kg);
     if (j / mass(T) < 0.7 && !v.loose) { v.v *= 0.4; return true; } // a bus only brakes
-    const tx = -nz, tz = nx, rub = clamp(dot(bx - cx, bz - cz, tx, tz) * BIKE * 0.5, -0.4 * j, 0.4 * j);
+    const tx = -nz, tz = nx, rub = clamp(dot(bx - cx, bz - cz, tx, tz) * kg * 0.5, -0.4 * j, 0.4 * j);
     this.shove(v, -nx * j + tx * rub, -nz * j + tz * rub, x, z, 2.8);
     return true;
   }

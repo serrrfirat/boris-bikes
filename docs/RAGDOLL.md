@@ -23,6 +23,20 @@ The states: `balance` (stumbling), `fall`, `ground`, `getup`, `balance` again, a
 - Hitting somebody takes 45% off the bike's speed (`main.js`).
 - Cars stop for people lying in the road, through `walkingOver`.
 
+## When the rider comes off
+
+`src/spill.js` runs this. A knock harder than `THROW` (6 m/s, about 13 mph) straight into a wall, a post or a vehicle throws Rosie off.
+
+1. **`fall`**: `Falls.start(p, bones, how)` takes a speed and a spin, so she is thrown rather than tripped. Her own body, not a stand-in from the crowd, is drawn from the physics (`src/hero/limp.js` pairs her bones with the 22 parts). The bike is a loose thing in the same physics (`Falls.loose`) and slides off on its own. A car's bonnet is lower than its roof there, so she goes over it.
+2. **`foot`**: she is up after about 5 seconds and the keys now move her: W, A, S and D as the camera sees it, Shift to sprint. A label marks the bike, on the street and on the round map. **Nothing brings her back by itself.**
+3. **`mount`**: within 2 m of the bike, E picks it up and she gets on, with the movement from the opening film. R still puts her straight back on the bike.
+
+While she is off it, `bike.pos` is where she is, so that traffic, people, the map and the other riders need not know, and `spill.lie` is where the bike lies.
+
+`src/jar.js` makes a crash heavier: the world all but stops for up to 0.13 s and the picture is jolted. It only wraps the drawing, so the camera itself never drifts. People who asked their computer for less movement get no jolt.
+
+Other riders get her place, her launch and the bike's place in the same 16 bytes as ever (`world/wire.mjs`). Their own computer works out the tumble, so it looks a little different to each, and she then gets up where she says she is. To them she looks like one of the people on foot, and not yet like Rosie.
+
 ## Keep in mind
 
 - The physics takes 240 steps a second and at most 10 for one picture. Below 24 pictures a second, falls go in slow motion instead of stalling the game.

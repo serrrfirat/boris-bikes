@@ -25,7 +25,7 @@ export class People {
     if (cross) for (let i = 0; i < cross.length; i += 5) { const [x, z, a, w, kind] = cross.subarray(i, i + 5), c = Math.cos(a), s = Math.sin(a); if (w < 3 || w > 24) continue; let g = greenGroup(Math.atan2(c, -s)); if (kind !== 1) { const q = S.nearest(x, z, 8, 6), L = q && S.sig.get(q.e); if (L) { let b = 16; for (const o of L) if (Math.abs(o.s - q.s) < b) { b = Math.abs(o.s - q.s); g = o.g; } } } /* go by the lamp that drivers see */ this.cross.add({ i: i / 5, x, z, c, s, w, zebra: kind === 1, g, shut: 0 }, x, z, x, z); }
   }
   rnd() { return hash(this.k++, 991); }
-  clear() { this.falls?.clear(); for (const p of this.p) this.free.push(p.row); this.p.length = 0; this.used.clear(); this.k = 1; for (const [, L] of this.cross.m) for (const c of L) c.shut = 0; this.free.sort((a, b) => b - a); }
+  clear() { this.falls?.clear(); for (const p of this.p) { p.gone = 1; this.free.push(p.row); } this.p.length = 0; this.used.clear(); this.k = 1; for (const [, L] of this.cross.m) for (const c of L) c.shut = 0; this.free.sort((a, b) => b - a); }
   crowdAt(x, z) { let k = 1; for (const [a, b, r, q] of this.busy) { const d = Math.hypot(x - a, z - b); if (d < r) { const t = Math.min(1, (r - d) / (r * .35)); k = q > 1 ? Math.max(k, 1 + (q - 1) * t) : Math.min(k, 1 + (q - 1) * t); } } return k; }
   /** How likely each of the cast is in this place: suits in the City, students in Bloomsbury (cast.js). Kept for each square of 40 m. */
   mix(x, z) { const k = Math.round(x / 40) * 7919 + Math.round(z / 40), M = this.mixes ||= new Map(); let m = M.get(k); if (m) return m; if (M.size > 400) M.clear(); m = {}; for (const id of this.ids) m[id] = CAST[id].rare ?? 1; for (const [a, b, r, kind] of this.areas) { const t = Math.min(1, (r - Math.hypot(x - a, z - b)) / (r * .3)); if (t > 0) for (const id in MIX[kind]) if (m[id]) m[id] *= 1 + (MIX[kind][id] - 1) * t; } M.set(k, m); return m; }
@@ -85,9 +85,16 @@ export class People {
   /** The bell: everyone close by looks round, and whoever is in the way steps aside. */
   bell(x, z) { for (const p of this.p) { const d = Math.hypot(p.x - x, p.z - z); if (d < 22) { p.heed = this.t + .12 + d * .02 + hash(p.n, 5) * .25; p.stop = p.heed + 1.4 + hash(p.n, 6) * 1.4; } } }
   /** Someone the bike has run into (src/ragdoll/): the physics moves them until they are on their feet again. */
-  lying(p, d) { const F = p.down, B = this.B0, S = this.s, bf = this.bf; if (F.lost) { p.gone = 1; return; } p.v = 0; p.each = true; if (bf && d < 3 && [-.5, 0, .5].some(k => this.falls.over(F, B.x + bf[0] * k, B.z + bf[1] * k, .4))) this.touch = p; p.road = S.surface(p.x, p.z) === 0; if (p.road) this.walkingOver.push(p); if (!F.done) return;
+  lying(p, d) { const F = p.down, B = this.B0, S = this.s, bf = this.bf; if (F.lost) { p.gone = 1; return; } p.v = 0; p.each = true; if (bf && d < 3 && [-.5, 0, .5].some(k => this.falls.over(F, B.x + bf[0] * k, B.z + bf[1] * k, .4))) this.touch = p; p.road = S.surface(p.x, p.z) === 0; if (p.road) this.walkingOver.push(p); if (!F.done || p.guest) return;
     // up again: carry on from here
     p.yaw = F.yaw; p.y = p.road ? .004 : KERB; p.back = { t: 0, m: this.falls.own(F) }; this.falls.end(F); p.down = null; p.go = p.gv = p.skew = p.dg = p.way = p.av = p.jam = p.hold = 0; p.debt = 0; p.ox = p.x; p.oz = p.z; p.heed = p.stop = 0; if (p.mode === 'sit') { /* leaves the seat to somebody else */ p.mode = 'walk'; p.sit = p.spot = 0; p.how = null; p.sp = p.C.speed || 1.32; p.lead = { gone: 1 }; for (const h of ['L', 'R']) if (p[h] === 'lap') p[h] = p.s0[h] = null; if (!S.nearest(p.x, p.z, 30, 6)) { /* no pavement near, as on a bench deep in a park: stays there */ p.mode = 'stand'; p.home = [p.x, p.z, p.yaw]; p.until = 0; p.stare = p.yaw; } } if (p.mode === 'walk' && !p.lead) { p.s = S.along(p.e, p.x, p.z); if (p.road) p.hop = 1; } }
+  // ---- other riders who have come off their bikes (together.js): `guest` people, whom nobody here moves but the physics
+  near(x, z) { return !!this.B0 && Math.hypot(x - this.B0.x, z - this.B0.z) < SEE; }
+  guest(id, x, z, yaw, up) { const L = this.ids.filter(i => !CAST[i].tags?.includes('run') && !/^(mum|dad|old|builder|sweeper)/.test(i)), p = this.make({ id: L[id % L.length], x, z, yaw, mode: 'stand', home: [x, z, yaw], guest: true, sit: 0 }); if (!p) return null; p.has = []; p.L = p.R = p.s0.L = p.s0.R = null; p.y = this.s.height(x, z); if (!up) { solve(p.body, { ...p.s0, sit: .95, L: 'push', R: 'push' }, this.crowd.bonesOf(p.row)); p.fresh = 0; } return p; }
+  /** Thrown off: v is [x, y, z] in m/s. */
+  toss(p, v) { if (!this.falls || p.down) return; if (p.fresh) solve(p.body, { ...p.s0 }, this.crowd.bonesOf(p.row)); p.fresh = 0; const g = Math.hypot(v[0], v[2]) || 1, s = clamp(g * .32, .6, 3.2); p.down = this.falls.start(p, this.crowd.bonesOf(p.row), { v, spin: [v[2] / g * s, 0, -v[0] / g * s] }); p.back = null; }
+  rise(p) { const F = p.down; p.yaw = F.yaw; p.back = { t: 0, m: this.falls.own(F) }; this.falls.end(F); p.down = null; p.go = p.gv = p.skew = 0; p.ox = p.x; p.oz = p.z; }
+  leave(p) { if (p.down) this.falls.end(p.down); p.down = null; p.gone = 1; }
   /** Is a car that slides out of control (crash.js) about to run into p? */
   struck(p) { for (const v of this.cars || []) if (v.loose?.how === 'slide' && v.v > HIT && v.B) { const x = p.x - v.x, z = p.z - v.z, b = v.B; if (Math.abs(x * b[2] + z * b[3]) < b[4] + .35 && Math.abs(z * b[2] - x * b[3]) < b[5] + .35) return true; } return false; }
   update(dt, B, t, on, cars) {
@@ -98,6 +105,7 @@ export class People {
     this.touch = null; this.walkingOver = []; const bf = this.bf, bv = this.bv || 0, cam = C.eye || (C.eye = { x: B.x, y: 1.6, z: B.z, ok: 0 }); this.ring++;
     for (let i = L.length - 1; i >= 0; i--) {
       const p = L[i], rx = p.x - B.x, rz = p.z - B.z, d = Math.hypot(rx, rz); if (d > GONE || p.gone) { p.gone = 1; if (p.down) { this.falls.end(p.down); p.down = null; } L.splice(i, 1); this.free.push(p.row); continue; } if (p.down) { this.lying(p, d); continue; }
+      if (p.guest) { p.each = true; p.y = damp(p.y, S.height(p.x, p.z), 14, dt); continue; }
       const f = bf ? rx * bf[0] + rz * bf[1] : 0, side = bf ? rx * -bf[1] + rz * bf[0] : 0, heard = this.t > p.heed && this.t < p.stop, aware = heard || bv < HIT || p.R === 'push' || !this.falls || this.falls.full /* nobody sees a fast bike coming unless it rings; those who cannot be knocked over always do */, soon = bf && aware && (bv > .4 || heard) && f > -.3 && f < (heard ? 7 + bv * 1.7 : 2.5 + bv * 1.3) && Math.abs(side) < (heard ? 1.7 : 1.3) && p.mode !== 'sit';
       if (soon && !p.way) { p.way = side < 0 ? -1 : 1; if (Math.abs(side) < .6 && S.surface(p.x, p.z) > 0) { const w = k => S.surface(p.x - bf[1] * k * 1.5, p.z + bf[0] * k * 1.5) > 0 && !S.resolve({ x: p.x - bf[1] * k * 1.1, z: p.z + bf[0] * k * 1.1 }, .25); if (!w(p.way) && w(-p.way)) p.way = -p.way; } } /* not into the road or a wall, if the other side is free */ else if (!soon && !p.dg) p.way = 0;
       p.dg = damp(p.dg, soon ? p.way : 0, soon ? 7 : 3.5, dt); if (Math.abs(p.dg) < .04 && !soon) p.dg = 0;
@@ -107,7 +115,7 @@ export class People {
       p.debt = (p.debt || 0) + dt; p.each = d < 30; if (d < 30 || (p.tick + this.ring) % 3 === 0) { this.walk(p, Math.min(.1, p.debt), d); p.step = p.debt; p.debt = 0; } if (p.gone) continue; if (p.dg && bf) { const q = { x: p.x - bf[1] * p.dg * 2.3 * dt, z: p.z + bf[0] * p.dg * 2.3 * dt }; S.resolve(q, .3); p.x = q.x; p.z = q.z; } if (d < .62) this.touch = p;
       if (d >= 45 || p.mode === 'sit') p.road = false; else if ((p.tick + this.ring) % 4 === 0) p.road = S.surface(p.x, p.z) === 0; const road = p.road; p.y = d < 45 ? damp(p.y, road ? .004 : KERB, 14, dt) : KERB; if ((p.mode === 'cross' ? p.over : p.lead?.mode === 'cross' && p.lead.over) && S.surface(p.x, p.z) === 0) this.walkingOver.push(p);
     }
-    this.falls?.update(dt, bf && { x: B.x, z: B.z, f: bf, v: bv }, cars);
+    this.falls?.update(dt, bf && !this.afoot /* the player's bike lies somewhere: src/spill.js */ && { x: B.x, z: B.z, f: bf, v: bv }, cars);
   }
   /** Poses and draws. Runs after the camera has moved. */
   draw(dt, B, t) {

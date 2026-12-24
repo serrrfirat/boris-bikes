@@ -2,12 +2,12 @@
 // None of this changes where the bike goes: src/bike.js decides speed and path, this decides how it looks and sits.
 import * as THREE from 'three';
 import { LOOK } from './light/finish.js'; import { clamp, damp, lerp, hash, angleTo, U } from './data.js';
-const quiet = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+export const quiet = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 /** What is under a wheel: how much it shakes the frame (m), how rough it is to the ear (0..1), and how long its bumps are (m). */
 export const GROUND = { asphalt: [.0011, .16, .55], trench: [.0024, .34, .4], iron: [.0014, .3, .3], paving: [.0021, .4, .6], setts: [.0062, 1, .13], gravel: [.0036, .7, .2], grass: [.0068, .5, .7] };
 const V = new THREE.Vector3(), E = new THREE.Euler(0, 0, 0, 'YXZ');
 /** A smooth random line, -1..1. */
-const wave = (x, k) => { const i = Math.floor(x), f = x - i, s = f * f * (3 - 2 * f); return lerp(hash(i, k), hash(i + 1, k), s) * 2 - 1; };
+export const wave = (x, k) => { const i = Math.floor(x), f = x - i, s = f * f * (3 - 2 * f); return lerp(hash(i, k), hash(i + 1, k), s) * 2 - 1; };
 /** A weight on a spring: [place, speed]. */
 const spring = (s, to, w, z, dt) => { for (let n = Math.max(1, Math.ceil(dt * w / .4)), h = dt / n; n > 0; n--) { s[1] += (w * w * (to - s[0]) - 2 * z * w * s[1]) * h; s[0] += s[1] * h; } return s[0]; };
 // the patches of newer tarmac where the road was dug up, exactly where ground.js draws them
@@ -53,8 +53,8 @@ export class Feel {
   }
   zoom(cam, to, dt) { cam.fov = damp(cam.fov, to, to > cam.fov ? 2.4 : 3.6, dt); }
   /** How far back the camera can go before a wall, bus or van is in the way; `soon` looks that many seconds ahead, at where the traffic will be. */
-  room(x, y, z, dx, dz, far, soon = 0) {
-    const B = this.B, S = B.s, L = [], [bx, bz] = B.fwd(); if (!soon) for (const i of S.solid.near(x + dx * far / 2, z + dz * far / 2, far / 2 + .6)) L.push(S.side(i)); const big = []; for (const o of B.traffic?.v || []) { const T = B.traffic.types?.[o.t]; if (Math.hypot(o.x - x, o.z - z) < far + 7) { const fx = Math.sin(o.yaw), fz = -Math.cos(o.yaw), hl = (T?.L || 4.5) / 2, hw = T?.w || .9, ox = o.x + ((o.v || 0) * fx - B.v * bx) * soon, oz = o.z + ((o.v || 0) * fz - B.v * bz) * soon, rx = x - ox, rz = z - oz, gap = Math.max(Math.abs(rx * fx + rz * fz) - hl, Math.abs(rx * -fz + rz * fx) - hw), k = clamp(gap - .04, .1, .4); big.push([ox, oz, fx, fz, hl + k, hw + k, hl > 2.6 ? 5 : 1.55]); } } // squeezed beside a bus, stand closer to it
+  room(x, y, z, dx, dz, far, soon = 0, over = false /* high enough to look over a car */) {
+    const B = this.B, S = B.s, L = [], [bx, bz] = B.fwd(); if (!soon) for (const i of S.solid.near(x + dx * far / 2, z + dz * far / 2, far / 2 + .6)) L.push(S.side(i)); const big = []; for (const o of B.traffic?.v || []) { const T = B.traffic.types?.[o.t]; if (Math.hypot(o.x - x, o.z - z) < far + 7 && !(over && (T?.L || 4.5) < 5.2)) { const fx = Math.sin(o.yaw), fz = -Math.cos(o.yaw), hl = (T?.L || 4.5) / 2, hw = T?.w || .9, ox = o.x + ((o.v || 0) * fx - B.v * bx) * soon, oz = o.z + ((o.v || 0) * fz - B.v * bz) * soon, rx = x - ox, rz = z - oz, gap = Math.max(Math.abs(rx * fx + rz * fz) - hl, Math.abs(rx * -fz + rz * fx) - hw), k = clamp(gap - .04, .1, .4); big.push([ox, oz, fx, fz, hl + k, hw + k, hl > 2.6 ? 5 : 1.55]); } } // squeezed beside a bus, stand closer to it
     const shut = s => { const px = x + dx * s, pz = z + dz * s, py = y + (2.15 - 1.45) * s / far; for (const g of L) { const ex = g[2] - g[0], ez = g[3] - g[1], q = clamp(((px - g[0]) * ex + (pz - g[1]) * ez) / (ex * ex + ez * ez || 1), 0, 1); if (Math.hypot(px - g[0] - ex * q, pz - g[1] - ez * q) < .34) return true; } for (const [ox, oz, fx, fz, hl, hw, h] of big) { const rx = px - ox, rz = pz - oz; if (py < h + .25 && Math.abs(rx * fx + rz * fz) < hl && Math.abs(rx * -fz + rz * fx) < hw) return true; } return false; };
     for (let s = .35; s <= far; s += .25) if (shut(s)) { let a = s - .25, b = s; for (let i = 0; i < 5; i++) { const c = (a + b) / 2; if (shut(c)) b = c; else a = c; } return Math.max(.3, a); } return far;
   }

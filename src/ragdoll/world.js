@@ -10,21 +10,24 @@ export const World = class i {
     this.g = -n;
     let A = new t.JoltSettings();
     A.mMaxWorkerThreads = 0;
-    let a = new t.ObjectLayerPairFilterTable(3);
+    let a = new t.ObjectLayerPairFilterTable(5);
     a.EnableCollision(0, 1);
     a.EnableCollision(0, 2);
     a.EnableCollision(1, 1);
     a.EnableCollision(1, 2);
     a.EnableCollision(2, 2);
-    let p = new t.BroadPhaseLayerInterfaceTable(3, 2),
+    // 3 and 4: loose things, such as a bike that has lost its rider. In 3 people pass through them, in 4 they do not; nobody takes either for the ground.
+    for (const k of [3, 4]) for (const o of [0, 1, k]) a.EnableCollision(o, k);
+    a.EnableCollision(2, 4);
+    let p = new t.BroadPhaseLayerInterfaceTable(5, 2),
       c = new t.BroadPhaseLayer(0),
       l = new t.BroadPhaseLayer(1);
     p.MapObjectToBroadPhaseLayer(0, c);
     p.MapObjectToBroadPhaseLayer(1, l);
-    p.MapObjectToBroadPhaseLayer(2, l);
+    for (const k of [2, 3, 4]) p.MapObjectToBroadPhaseLayer(k, l);
     A.mObjectLayerPairFilter = a;
     A.mBroadPhaseLayerInterface = p;
-    A.mObjectVsBroadPhaseLayerFilter = new t.ObjectVsBroadPhaseLayerFilterTable(p, 2, a, 3);
+    A.mObjectVsBroadPhaseLayerFilter = new t.ObjectVsBroadPhaseLayerFilterTable(p, 2, a, 5);
     this.jolt = new t.JoltInterface(A);
     t.destroy(A);
     this.sys = this.jolt.GetPhysicsSystem();
@@ -409,6 +412,9 @@ const Body = class {
   }
   active() {
     return this.b.IsActive();
+  }
+  layer(t) {
+    this.w.bi.SetObjectLayer(this.id, t);
   }
   sleepable(t) {
     this.b.SetAllowSleeping(t);

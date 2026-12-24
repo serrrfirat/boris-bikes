@@ -35,10 +35,11 @@ export class Together {
   open(next = false) {
     if (!next) clearTimeout(this.again); if (!this.on || (next ? this.next || !this.ws : this.ws)) return; let ws; try { const u = new URL(ADDRESS, document.baseURI); u.protocol = u.protocol.replace('http', 'ws'); ws = new WebSocket(u); if (next) this.next = ws; else this.ws = ws; } catch { this.met(null); return; }
     ws.binaryType = 'arraybuffer'; ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', key: this.key, name: this.ui.saved.name, coat: this.ui.saved.coat, with: this.with || undefined }));
-    ws.onmessage = e => { if (this.next === ws && typeof e.data === 'string') { const o = this.ws; this.ws = ws; this.next = null; for (const r of this.near.values()) r.old = true; setTimeout(() => { for (const r of this.near.values()) if (r.old) { r.tag?.remove(); this.near.delete(r.id); } }, 1500); o?.close(); } if (this.ws === ws) typeof e.data === 'string' ? this.hear(JSON.parse(e.data)) : new Uint8Array(e.data, 0, 1)[0] === VOICE ? this.voice.hear(e.data) : this.see(unpack(e.data)); };
+    ws.onmessage = e => { if (this.next === ws && typeof e.data === 'string') { const o = this.ws; this.ws = ws; this.next = null; for (const r of this.near.values()) r.old = true; setTimeout(() => { for (const r of this.near.values()) if (r.old) { this.forget(r.id); } }, 1500); o?.close(); } if (this.ws === ws) typeof e.data === 'string' ? this.hear(JSON.parse(e.data)) : new Uint8Array(e.data, 0, 1)[0] === VOICE ? this.voice.hear(e.data) : this.see(unpack(e.data)); };
     ws.onclose = e => { if (this.next === ws) { this.next = null; if (this.ws?.readyState > 1) { this.drop(); this.open(); } else this.turn = setTimeout(() => this.open(true), 10000); return; } if (this.ws !== ws || e.code === 4001 && this.next) return; this.drop(); this.met(null); if (e.code === 4001) { this.elsewhere = true; return; } this.full = e.code === 4002; this.again = setTimeout(() => this.open(), e.code === 4002 ? 60000 : Math.min(20000, 400 * 2 ** this.tries++) * (.7 + Math.random() * .6)); };
   }
-  drop() { clearTimeout(this.turn); this.ws = null; this.online = 0; this.code = ''; this.all = []; this.clock = undefined; for (const r of this.near.values()) r.tag?.remove(); this.near.clear(); }
+  drop() { clearTimeout(this.turn); this.ws = null; this.online = 0; this.code = ''; this.all = []; this.clock = undefined; for (const id of [...this.near.keys()]) this.forget(id); }
+  forget(id) { const r = this.near.get(id); if (!r) return; r.tag?.remove(); if (r.fell) this.upright(r); this.near.delete(id); }
   /** Ride alone, or with the others again. */
   alone(yes) { this.ui.saved.alone = !!yes; this.elsewhere = false; clearTimeout(this.again); const { ws, next } = this; this.next = null; next?.close(); this.drop(); ws?.close(); this.tries = 0; this.open(); }
   /** Takes the name somebody typed, or without one makes one up. */
@@ -52,15 +53,15 @@ export class Together {
     else if (m.t === 'meet') { this.near.get(m.id)?.tag?.remove(); this.near.set(m.id, { id: m.id, name: nameOf(m.name), color: COATS[m.coat] ?? COATS[0], S: [], x: 0, y: 0, z: 0, yaw: 0, roll: 0, v: 0, gone: true, state: { roll: 0, crank: 0, speed: 0 }, look: Math.random() * .25 }); }
     if (m.t === 'name') { const r = this.near.get(m.id); if (r) { r.name = nameOf(m.name); if (r.tag) r.tag.textContent = r.name; } }
     if (m.t === 'map') this.all = m.all.filter(q => q[0] !== this.id).map(([id, name, x, z, off]) => ({ id, name: nameOf(name), x, z, off: !!off }));
-    if (m.t === 'part') { this.near.get(m.id)?.tag?.remove(); this.near.delete(m.id); }
+    if (m.t === 'part') this.forget(m.id);
     if (m.t === 'bell') { const r = this.near.get(m.id), e = this.ear; if (r && !r.gone && e) { const dx = r.x - e.x, dz = r.z - e.z, d = Math.hypot(dx, dz); if (d < 120) this.sound.one('bell', .34 / (1 + d / 9), { send: .35, low: clamp(14000 - d * 110, 1500, 14000), pan: d < 1 ? 0 : clamp((dx * e.rx + dz * e.rz) / d, -1, 1) * .8 }); } }
   }
   see({ online, now, list }) {
     this.online = online; const lag = performance.now() - now; this.clock = this.clock === undefined || Math.abs(lag - this.clock) > 3000 ? lag : lag < this.clock ? lag : this.clock + (lag - this.clock) * .01; // the quickest message says best how the two clocks differ
-    for (const q of list) { const r = this.near.get(q.id); if (!r) continue; q.t = now; const l = r.S.at(-1); if (l && Math.hypot(q.x - l.x, q.z - l.z) > 12) r.S.length = 0; /* went somewhere on the map: do not fly there */ r.S.push(q); if (r.S.length > 8) r.S.shift(); }
+    for (const q of list) { const r = this.near.get(q.id); if (!r) continue; q.t = now; if (r.S.length && (q.down || q.foot) !== (r.S.at(-1).down || r.S.at(-1).foot) && !(q.down || q.foot)) r.S.length = 0; /* on the bike again, which lay somewhere else */ const l = r.S.at(-1); if (l && Math.hypot(q.x - l.x, q.z - l.z) > 12) r.S.length = 0; /* went somewhere on the map: do not fly there */ r.S.push(q); if (r.S.length > 8) r.S.shift(); }
   }
 
-  async load(scene, streets) { this.streets = streets; if (!this.there) return; this.fleet = await new Fleet(scene, 'hire_cyclist', [], { live: true, near: 35, far: 320, maxNear: 8, maxFar: 30 }).load(); this.tags = document.createElement('div'); this.tags.className = 'riders'; this.ui.root.prepend(this.tags); }
+  async load(scene, streets) { this.streets = streets; if (!this.there) return; this.fleet = await new Fleet(scene, 'hire_cyclist', [], { live: true, near: 35, far: 320, maxNear: 8, maxFar: 30 }).load(); this.bikes = await new Fleet(scene, 'boris_bike', [], { live: true, near: 20, far: 200, maxNear: 3, maxFar: 12 }).load(); this.tags = document.createElement('div'); this.tags.className = 'riders'; this.ui.root.prepend(this.tags); }
   /** Tells the server whether you want to hear voices. */
   ears() { if (this.ws?.readyState === 1 && this.code) this.ws.send(JSON.stringify({ t: 'ears', on: this.voice.on })); }
   /** Voices: '' off, 'hold' or 'open'. */
@@ -70,20 +71,32 @@ export class Together {
   bell() { if (this.ws?.readyState === 1 && this.code) this.ws.send('{"t":"bell"}'); }
 
   /** Once a frame. off: not on the bike just now. high: looking down from the map. */
-  update(dt, t, bike, camera, { off = false, high = false } = {}) {
-    if (!this.fleet) return; const p = bike.pos, ws = this.ws; this.wait += dt; if (this.wait >= EVERY && ws?.readyState === 1 && this.code && ws.bufferedAmount < 4096) { this.wait = Math.min(this.wait - EVERY, EVERY); write(this.buf, 0, { x: p.x, z: p.z, yaw: bike.yaw, v: bike.v, lean: bike.lean, hop: bike.air > 0 ? bike.y : 0, off }); ws.send(this.buf.buffer); }
+  update(dt, t, bike, camera, { off = false, high = false, spill = null, people = null } = {}) {
+    this.people = people;
+    if (!this.fleet) return; const p = bike.pos, ws = this.ws; this.wait += dt; if (this.wait >= EVERY && ws?.readyState === 1 && this.code && ws.bufferedAmount < 4096) { this.wait = Math.min(this.wait - EVERY, EVERY); write(this.buf, 0, { x: p.x, z: p.z, yaw: bike.yaw, v: bike.v, lean: bike.lean, hop: bike.air > 0 ? bike.y : 0, off, ...spill }); ws.send(this.buf.buffer); }
     if (this.code && ws?.readyState === 1 && performance.now() - (this.asked || -1e9) > (high ? 1000 : 4000)) { this.asked = performance.now(); ws.send('{"t":"map"}'); } // where everybody is: often while looking at the city map, now and then while riding
     this.ear = { x: p.x, z: p.z, rx: Math.cos(bike.camYaw + bike.look), rz: Math.sin(bike.camYaw + bike.look) }; const at = performance.now() - this.clock - BEHIND; this.list.length = 0;
     this.voice.update(this.near, this.ear, this.ui.saved.vol); for (const r of this.near.values()) { this.glide(r, at, dt); if (!r.gone) this.list.push(r); }
-    for (const q of this.all) { const r = this.near.get(q.id); if (r && !r.gone) { q.x = r.x; q.z = r.z; } } this.fleet.list = this.list; this.fleet.place(p.x, p.z, high); this.fleet.draw(t); for (const r of this.near.values()) this.label(r, dt, camera, high);
+    for (const q of this.all) { const r = this.near.get(q.id); if (r && !r.gone) { q.x = r.x; q.z = r.z; } } this.fleet.list = this.list.filter(r => !r.fell); this.fleet.place(p.x, p.z, high); this.fleet.draw(t); this.bikes.list = this.list.filter(r => r.fell).map(r => r.bike); this.bikes.place(p.x, p.z, high); this.bikes.draw(t); for (const r of this.near.values()) this.label(r, dt, camera, high);
   }
   /** Puts a rider where they were at that moment, between the two places known around it. If the news is late they roll on for a moment, then wait. */
   glide(r, at, dt) {
     const S = r.S; while (S.length > 2 && S[1].t <= at) S.shift(); const a = S[0], b = S[1]; if (!a) { r.gone = true; return; } let x, z, yaw, v, lean, hop;
+    this.fallen(r, b && at >= b.t ? b : a, dt);
     if (b && at < b.t) { const k = clamp((at - a.t) / (b.t - a.t), 0, 1); x = lerp(a.x, b.x, k); z = lerp(a.z, b.z, k); yaw = a.yaw + angleTo(a.yaw, b.yaw) * k; v = lerp(a.v, b.v, k); lean = lerp(a.lean, b.lean, k); hop = lerp(a.hop, b.hop, k); }
-    else { const q = b || a, late = clamp((at - q.t) / 1000, 0, .4); x = q.x + Math.sin(q.yaw) * q.v * late; z = q.z - Math.cos(q.yaw) * q.v * late; yaw = q.yaw; v = late < .4 ? q.v : 0; lean = q.lean; hop = late < .3 ? q.hop : 0; }
-    const g = this.streets.height(x, z); r.y = r.gone || hop > g ? Math.max(g, hop) : damp(r.y, g, 18, dt); r.x = x; r.z = z; r.yaw = yaw; r.v = v; r.roll = -lean; r.state.speed = v; r.state.roll += v * dt / .31; r.state.crank += Math.max(0, v) * dt / 1.05; r.gone = a.off;
+    else { const q = b || a, late = q.down ? 0 : clamp((at - q.t) / 1000, 0, .4); x = q.x + Math.sin(q.yaw) * q.v * late; z = q.z - Math.cos(q.yaw) * q.v * late; yaw = q.yaw; v = late < .4 ? q.v : 0; lean = q.lean; hop = late < .3 ? q.hop : 0; }
+    if (r.fell) { yaw = r.who?.yaw ?? yaw; hop = lean = 0; } const g = this.streets.height(x, z); r.y = r.gone || hop > g ? Math.max(g, hop) : damp(r.y, g, 18, dt); r.x = x; r.z = z; r.yaw = yaw; r.v = v; r.roll = -lean; r.state.speed = v; r.state.roll += v * dt / .31; r.state.crank += Math.max(0, v) * dt / 1.05; r.gone = a.off;
+    if (r.fell && r.who && !r.who.down) { const p = r.who; p.v = Math.hypot(x - p.x, z - p.z) / (dt || 1) < 9 ? v : 0; p.yaw += angleTo(p.yaw, (b || a).yaw) * Math.min(1, dt * 12); p.x = damp(p.x, x, 14, dt); p.z = damp(p.z, z, 14, dt); } if (r.fell && r.who) { r.x = r.who.x; r.z = r.who.z; }
   }
+  /** Somebody who has come off: their bike lies there, and they themselves are drawn as one of the people on foot, first thrown by the physics on this computer and then led to wherever they say they are. */
+  fallen(r, q, dt) {
+    const P = this.people; if (!q.down && !q.foot || q.off) { if (r.fell) this.upright(r); return; }
+    if (!r.fell) { r.fell = true; r.t = 0; r.bike = { x: r.gone ? q.x + q.bx : r.x, y: r.y || 0, z: r.gone ? q.z + q.bz : r.z, yaw: r.gone ? 0 : r.yaw, roll: 0, state: {}, side: r.id & 1 ? 1 : -1 }; } r.t += dt; const b = r.bike, tx = q.x + q.bx, tz = q.z + q.bz; if (Math.hypot(tx - b.x, tz - b.z) > .7) { b.x = damp(b.x, tx, 6, dt); b.z = damp(b.z, tz, 6, dt); } b.y = this.streets.height(b.x, b.z) + .06 * Math.min(1, r.t * 2); b.roll = b.side * 1.38 * Math.min(1, r.t * 2.2) ** 2;
+    if (r.who?.gone) r.who = null; if (!P?.crowd || !P.near(q.x, q.z)) return; r.who ??= P.guest(r.id, r.gone ? q.x : r.x, r.gone ? q.z : r.z, r.gone ? q.yaw : r.yaw, r.gone || q.foot); const p = r.who; if (!p) return;
+    if (q.down && !p.down && !r.flown) { r.flown = true; const f = [Math.sin(q.yaw) * q.v, -Math.cos(q.yaw) * q.v]; P.toss(p, [f[0], q.hop * 4, f[1]]); } if (q.foot) { r.flown = false; if (p.down && (p.down.up > .1 || (r.wait = (r.wait || 0) + dt) > 2.5)) { P.rise(p); r.wait = 0; } }
+  }
+  /** Back on the bike, or gone. */
+  upright(r) { r.fell = r.flown = false; if (r.who) this.people.leave(r.who); r.who = null; }
   /** The name over their head: only close by, and not through walls. */
   label(r, dt, camera, high) {
     const c = camera.position, d = Math.hypot(r.x - c.x, r.z - c.z); let on = !r.gone && !high && d < TAG; if (on && (r.look -= dt) < 0) { r.look = .25; r.open = this.streets.clear(c.x, c.z, r.x, r.z); } on &&= r.open;

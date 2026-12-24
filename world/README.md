@@ -31,7 +31,7 @@ While developing: `ORIGINS=http://localhost:5199 node world/server.mjs`, `npm ru
 
 ## Messages
 
-Places are binary (`wire.mjs`); the rest is JSON.
+Places are binary (`wire.mjs`); the rest is JSON. A place also says whether the rider has come off, is running back, and where the bike lies.
 
 | From | Message | Meaning |
 |---|---|---|

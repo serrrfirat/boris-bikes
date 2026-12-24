@@ -61,7 +61,7 @@ export function walk(t, path, T = .52, o = {}) {
   return P;
 }
 // ---------- film actions: each returns { pose, bike: {x, z, yaw, y, steer, lean, pitch, crank, roll}, len }. Frame: the bike as it stands in its dock, nose to -z.
-const WALK = 3.1, GRAB = 4.0, FREE = 4.5, OUT = 7.8, OVER = 9.3, SAT = 10.3; export const LENGTH = { hire: 12.5, go: 7, wheelie: 3.9, wave: 3.2, idle: 8, bell: 1.4, ride: 8 };
+const WALK = 3.1, GRAB = 4.0, FREE = 4.5, OVER = 9.3; export const OUT = 7.8, SAT = 10.3; export const LENGTH = { hire: 12.5, go: 7, wheelie: 3.9, wave: 3.2, idle: 8, bell: 1.4, ride: 8 };
 const mat = b => new THREE.Matrix4().compose(V(b.x, b.y || 0, b.z), E(b.pitch || 0, b.yaw || 0, b.lean || 0), V(1, 1, 1));
 /** from 0 to 1 at an even pace with soft ends */
 const even = (x, r) => { x = clamp(x, 0, 1); const v = 1 / (1 - r); return x < r ? v * x * x / (2 * r) : x > 1 - r ? 1 - v * (1 - x) ** 2 / (2 * r) : v * (x - r / 2); };
