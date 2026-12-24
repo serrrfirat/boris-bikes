@@ -19,4 +19,4 @@ Only add models, pictures, sounds or data that are CC0 or CC BY 4.0, and add the
 
 ## Keep private things out
 
-No passwords, keys, `.env` files, or paths and addresses from your own computer. Settings come from environment variables: `SITE_URL` and `COUNT_URL` when building; `DATABASE_URL`, `STATS_PASSWORD` and `ORIGINS` for the counter.
+No passwords, keys, `.env` files, or paths and addresses from your own computer. Settings come from environment variables: `SITE_URL`, `COUNT_URL` and `WORLD_URL` when building; `DATABASE_URL`, `STATS_PASSWORD` and `ORIGINS` for the counter.
