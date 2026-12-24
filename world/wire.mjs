@@ -22,3 +22,8 @@ export function unpack(buf) {
   for (let i = 0; i < n; i++) { const o = HEAD + i * EACH; list.push({ id: d.getUint32(o, true), ...read(d, o + 4) }); }
   return { online: d.getUint16(2, true), now: d.getUint32(4, true), list };
 }
+
+// A voice: a byte 255 (no other message starts with it), from the server also the speaker's number (4), and then a few pieces of Opus, each with its length (2) in front.
+export const VOICE = 255;
+export function packVoice(frames) { const b = new Uint8Array(1 + frames.reduce((n, f) => n + 2 + f.length, 0)), d = new DataView(b.buffer); b[0] = VOICE; let o = 1; for (const f of frames) { d.setUint16(o, f.length, true); b.set(f, o + 2); o += 2 + f.length; } return b; }
+export function unpackVoice(buf) { const d = new DataView(buf), frames = []; for (let o = 5; o + 2 <= buf.byteLength;) { const n = d.getUint16(o, true); o += 2; if (!n || o + n > buf.byteLength) break; frames.push(new Uint8Array(buf, o, n)); o += n; } return { id: d.getUint32(1, true), frames }; }

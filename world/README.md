@@ -1,6 +1,8 @@
 # The shared London
 
-A small service that lets people see each other ride. Each game sends its rider's place ten times a second, and the server passes it on to the 30 nearest riders within 250 m. Everybody is in the same London. Traffic and pedestrians are still each player's own.
+A small service that lets people see each other ride. Each game sends its rider's place ten times a second, and the server passes it on to the 30 nearest riders within 250 m. Everybody is in the same London. Riders within 40 m can talk to each other. Traffic and pedestrians are still each player's own.
+
+Voices are off until a rider turns them on. They pass through the server as they are (Opus, about 3 kB/s for each listener) and are not kept or listened to; a rider can mute somebody, for themselves, in the menu.
 
 Nothing is stored: no accounts, no addresses, no log of who rode where. When a rider leaves, the server forgets them. Riders can type a name of up to 20 letters and digits, which everybody sees; it is not checked for rude words. Until then the game makes one up. The city map shows everybody in London by name.
 
@@ -38,6 +40,8 @@ Places are binary (`wire.mjs`); the rest is JSON.
 | server | `meet` `{id, name, coat}`, `part` `{id}` | somebody came near, or went |
 | game | `name` `{name}` | a new name. The server passes it on with the rider's `id` |
 | game | `map` | asks where everybody is; the answer is `map` `{all: [[id, name, x, z, off the bike]]}` |
+| game | `ears` `{on}` | whether this rider wants to hear voices, and be heard |
+| both | voice (binary) | a few pieces of Opus. Passed on to at most 40 m, and nobody hears more than six at once |
 | both | `bell` | rung, and heard by those nearby |
 
 A rider can still send false places if they set out to. They could turn up in odd spots, but riders pass through one another, so they cannot get in anybody's way.

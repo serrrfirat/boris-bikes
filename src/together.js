@@ -1,8 +1,9 @@
 // The other people riding through London right now. Sends where you are to the server in world/, and draws whoever is near. Without a server (see README.md) the game is played alone and none of this runs.
 import * as THREE from 'three';
-import { write, unpack, tidy, SIZE } from '../world/wire.mjs';
+import { write, unpack, tidy, SIZE, VOICE } from '../world/wire.mjs';
 import { angleTo, clamp, damp, lerp } from './data.js';
 import { Fleet } from './world.js';
+import { Voice } from './voice.js';
 
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname), ASK = new URLSearchParams(location.search);
 /** Where the server is: set when building (WORLD_URL), or ?world=ws://localhost:8080/world while developing. */
@@ -22,6 +23,7 @@ export class Together {
     const s = ui.saved; if (!(Number.isInteger(s.name) && s.name >= 0) && !tidy(s.name)) s.name = anyName(); s.coat ??= Math.floor(Math.random() * COATS.length);
     // the same secret for as long as this tab is open, so that an invitation still works after a reload
     try { this.key = sessionStorage.getItem('london-bike-rider'); } catch {} if (!this.key) { this.key = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); try { sessionStorage.setItem('london-bike-rider', this.key); } catch {} }
+    this.voice = new Voice(s, b => { if (this.ws?.readyState === 1 && this.code && this.ws.bufferedAmount < 8192) this.ws.send(b); });
     this.first = new Promise(r => this.met = r); if (this.on) this.open(); else this.met(null);
   }
   get on() { return this.there && !this.ui.saved.alone; }
@@ -33,7 +35,7 @@ export class Together {
   open(next = false) {
     if (!next) clearTimeout(this.again); if (!this.on || (next ? this.next || !this.ws : this.ws)) return; let ws; try { const u = new URL(ADDRESS, document.baseURI); u.protocol = u.protocol.replace('http', 'ws'); ws = new WebSocket(u); if (next) this.next = ws; else this.ws = ws; } catch { this.met(null); return; }
     ws.binaryType = 'arraybuffer'; ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', key: this.key, name: this.ui.saved.name, coat: this.ui.saved.coat, with: this.with || undefined }));
-    ws.onmessage = e => { if (this.next === ws && typeof e.data === 'string') { const o = this.ws; this.ws = ws; this.next = null; for (const r of this.near.values()) r.old = true; setTimeout(() => { for (const r of this.near.values()) if (r.old) { r.tag?.remove(); this.near.delete(r.id); } }, 1500); o?.close(); } if (this.ws === ws) typeof e.data === 'string' ? this.hear(JSON.parse(e.data)) : this.see(unpack(e.data)); };
+    ws.onmessage = e => { if (this.next === ws && typeof e.data === 'string') { const o = this.ws; this.ws = ws; this.next = null; for (const r of this.near.values()) r.old = true; setTimeout(() => { for (const r of this.near.values()) if (r.old) { r.tag?.remove(); this.near.delete(r.id); } }, 1500); o?.close(); } if (this.ws === ws) typeof e.data === 'string' ? this.hear(JSON.parse(e.data)) : new Uint8Array(e.data, 0, 1)[0] === VOICE ? this.voice.hear(e.data) : this.see(unpack(e.data)); };
     ws.onclose = e => { if (this.next === ws) { this.next = null; if (this.ws?.readyState > 1) { this.drop(); this.open(); } else this.turn = setTimeout(() => this.open(true), 10000); return; } if (this.ws !== ws || e.code === 4001 && this.next) return; this.drop(); this.met(null); if (e.code === 4001) { this.elsewhere = true; return; } this.full = e.code === 4002; this.again = setTimeout(() => this.open(), e.code === 4002 ? 60000 : Math.min(20000, 400 * 2 ** this.tries++) * (.7 + Math.random() * .6)); };
   }
   drop() { clearTimeout(this.turn); this.ws = null; this.online = 0; this.code = ''; this.all = []; this.clock = undefined; for (const r of this.near.values()) r.tag?.remove(); this.near.clear(); }
@@ -45,7 +47,7 @@ export class Together {
   get news() { return this.elsewhere ? 'You are riding in another window.' : this.code ? this.online > 1 ? `${this.online} riding now` : 'Nobody else is riding just now' : this.full ? 'London is full. Trying again soon' : this.tries > 2 ? 'Cannot reach the others. Trying again' : 'Looking for the others'; }
 
   hear(m) {
-    if (m.t === 'welcome') { this.tries = 0; this.full = false; this.id = m.id; this.code = m.code; this.asked = 0; this.online = Math.max(1, m.online); clearTimeout(this.turn); this.turn = setTimeout(() => this.open(true), this.lasts || 200000 + Math.random() * 40000); if (this.with) this.friend = m.friend; this.with = ''; this.met(m.at); }
+    if (m.t === 'welcome') { this.tries = 0; this.full = false; this.id = m.id; this.code = m.code; this.ears(); this.asked = 0; this.online = Math.max(1, m.online); clearTimeout(this.turn); this.turn = setTimeout(() => this.open(true), this.lasts || 200000 + Math.random() * 40000); if (this.with) this.friend = m.friend; this.with = ''; this.met(m.at); }
     if (m.t === 'meet' && this.near.has(m.id)) { const r = this.near.get(m.id); r.old = false; r.name = nameOf(m.name); if (r.tag) r.tag.textContent = r.name; }
     else if (m.t === 'meet') { this.near.get(m.id)?.tag?.remove(); this.near.set(m.id, { id: m.id, name: nameOf(m.name), color: COATS[m.coat] ?? COATS[0], S: [], x: 0, y: 0, z: 0, yaw: 0, roll: 0, v: 0, gone: true, state: { roll: 0, crank: 0, speed: 0 }, look: Math.random() * .25 }); }
     if (m.t === 'name') { const r = this.near.get(m.id); if (r) { r.name = nameOf(m.name); if (r.tag) r.tag.textContent = r.name; } }
@@ -59,6 +61,12 @@ export class Together {
   }
 
   async load(scene, streets) { this.streets = streets; if (!this.there) return; this.fleet = await new Fleet(scene, 'hire_cyclist', [], { live: true, near: 35, far: 320, maxNear: 8, maxFar: 30 }).load(); this.tags = document.createElement('div'); this.tags.className = 'riders'; this.ui.root.prepend(this.tags); }
+  /** Tells the server whether you want to hear voices. */
+  ears() { if (this.ws?.readyState === 1 && this.code) this.ws.send(JSON.stringify({ t: 'ears', on: this.voice.on })); }
+  /** Voices: '' off, 'hold' or 'open'. */
+  async speak(how) { const p = this.voice.set(how); this.ears(); await p; }
+  /** The key to talk goes down or up. The first time, that turns voices on. */
+  talk(down) { const v = this.voice; if (!this.on || !v.can) return; if (down && !v.on) { v.set('hold'); this.ears(); this.ui.save(); } else if (down) { v.open(); v.listen(); } v.hold = down; }
   bell() { if (this.ws?.readyState === 1 && this.code) this.ws.send('{"t":"bell"}'); }
 
   /** Once a frame. off: not on the bike just now. high: looking down from the map. */
@@ -66,7 +74,7 @@ export class Together {
     if (!this.fleet) return; const p = bike.pos, ws = this.ws; this.wait += dt; if (this.wait >= EVERY && ws?.readyState === 1 && this.code && ws.bufferedAmount < 4096) { this.wait = Math.min(this.wait - EVERY, EVERY); write(this.buf, 0, { x: p.x, z: p.z, yaw: bike.yaw, v: bike.v, lean: bike.lean, hop: bike.air > 0 ? bike.y : 0, off }); ws.send(this.buf.buffer); }
     if (this.code && ws?.readyState === 1 && performance.now() - (this.asked || -1e9) > (high ? 1000 : 4000)) { this.asked = performance.now(); ws.send('{"t":"map"}'); } // where everybody is: often while looking at the city map, now and then while riding
     this.ear = { x: p.x, z: p.z, rx: Math.cos(bike.camYaw + bike.look), rz: Math.sin(bike.camYaw + bike.look) }; const at = performance.now() - this.clock - BEHIND; this.list.length = 0;
-    for (const r of this.near.values()) { this.glide(r, at, dt); if (!r.gone) this.list.push(r); }
+    this.voice.update(this.near, this.ear, this.ui.saved.vol); for (const r of this.near.values()) { this.glide(r, at, dt); if (!r.gone) this.list.push(r); }
     for (const q of this.all) { const r = this.near.get(q.id); if (r && !r.gone) { q.x = r.x; q.z = r.z; } } this.fleet.list = this.list; this.fleet.place(p.x, p.z, high); this.fleet.draw(t); for (const r of this.near.values()) this.label(r, dt, camera, high);
   }
   /** Puts a rider where they were at that moment, between the two places known around it. If the news is late they roll on for a moment, then wait. */
@@ -80,6 +88,6 @@ export class Together {
   label(r, dt, camera, high) {
     const c = camera.position, d = Math.hypot(r.x - c.x, r.z - c.z); let on = !r.gone && !high && d < TAG; if (on && (r.look -= dt) < 0) { r.look = .25; r.open = this.streets.clear(c.x, c.z, r.x, r.z); } on &&= r.open;
     let x, y; if (on) { const v = this.V ??= new THREE.Vector3(); v.set(r.x, r.y + CAPSULE + .22, r.z).project(camera); x = (v.x + 1) / 2 * innerWidth; y = (1 - v.y) / 2 * innerHeight; on = v.z < 1 && x > -60 && x < innerWidth + 60 && y > 0 && y < innerHeight; }
-    if (!on) { if (r.tag) r.tag.style.display = 'none'; return; } if (!r.tag) { r.tag = document.createElement('span'); r.tag.textContent = r.name; this.tags.append(r.tag); } const s = r.tag.style; s.display = ''; s.opacity = clamp((TAG - d) / 20, 0, 1).toFixed(2); s.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`;
+    if (!on) { if (r.tag) r.tag.style.display = 'none'; return; } if (!r.tag) { r.tag = document.createElement('span'); r.tag.textContent = r.name; this.tags.append(r.tag); } r.tag.classList.toggle('talk', this.voice.speaking(r.id)); const s = r.tag.style; s.display = ''; s.opacity = clamp((TAG - d) / 20, 0, 1).toFixed(2); s.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`;
   }
 }
