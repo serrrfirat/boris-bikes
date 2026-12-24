@@ -18,7 +18,7 @@ The states: `balance` (stumbling), `fall`, `ground`, `getup`, `balance` again, a
 
 - `People.update` starts a fall and keeps it on the person as `p.down`. While it is there, `walk()` and `solve()` leave that person alone: `lying()` looks after them and `falls.draw()` writes their bones. Afterwards `p.back` blends into the walk for 0.7 s (`mixPose`).
 - At most 6 people are down at once, 3 on a phone. If there is no room, the bike just slows down, as it did before.
-- People who push a pushchair are never knocked over. Somebody hit on a bench gets up and walks off. Whatever somebody holds stays in their hand.
+- People who push a pushchair are never knocked over. Somebody hit on a bench gets up and walks off, or stays standing there if no street is near. Whatever somebody holds stays in their hand.
 - **Nobody sees a fast bike coming.** Above `HIT` people only step aside after the bell (`aware` in `people.js`). Those who cannot be knocked over still do: people with a pushchair, and everybody while there is no room for another fall or the physics has not loaded. For the old behaviour, set `aware` to true.
 - Hitting somebody takes 45% off the bike's speed (`main.js`).
 - Cars stop for people lying in the road, through `walkingOver`.
