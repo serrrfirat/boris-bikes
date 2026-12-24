@@ -1,10 +1,11 @@
 // The small physics world round the people who are down: the ground, walls, posts, cars and the bike near them, and the way from the game's bones to the ragdoll's and back.
 // Its axes are the game's; only the origin moves, so that numbers stay small. Game people face -z when their yaw is 0 and yaw grows to the right; ragdolls face +z and theirs grows to the left.
-import { add, clamp, len, mul, norm, qconj, qmul, qrot, qyaw, sub, toQ, toM } from './math.js';
+import { add, clamp, cross, len, mul, norm, qconj, qmul, qrot, qyaw, sub, toQ, toM } from './math.js';
 import { World } from './world.js';
 import { I, makeRig, skinOf } from './rig.js';
 import { HIP, fitClips, readClips } from './clips.js';
 import { Ragdoll } from './ragdoll.js';
+import { startFall } from './fall.js';
 import { startBalance } from './balance.js';
 
 const DT = 1 / 240,
@@ -55,15 +56,18 @@ export class Falls {
     this.sides = new Map();
     this.movers = new Map();
     this.floor = null;
+    this.things = [];
     this.thump = 0;
     this.n = 0;
   }
   get full() {
-    return this.L.length >= this.most;
+    return this.L.length - this.L.filter((F) => F.how).length >= this.most;
   }
-  /** Lets somebody go. bones: their row of 12 numbers a bone, as drawn last. Returns the fall, or null when there is no room. */
-  start(p, bones) {
-    if (this.full) return null;
+  /** Lets somebody go. bones: their row of 12 numbers a bone, as drawn last. Returns the fall, or null when there is no room.
+   * how: { v: [x, y, z], spin: [x, y, z] } for somebody who is thrown: they fly with that speed and turn, do not try to stay on their feet, are quick to get up, and always have room. */
+  start(p, bones, how = null) {
+    if (!how && this.full) return null;
+    if (!this.L.length && this.floor) this.sweep();
     if (!this.L.length) this.o = [Math.round(p.x), Math.round(p.z)];
     const b = p.body,
       wide = p.scale * p.wide,
@@ -94,10 +98,14 @@ export class Falls {
     for (const e of d.b) e.setVel(v, [0, 0, 0]);
     d.read();
     d.lastPose = d.localPose();
-    startBalance(d);
+    if (how) {
+      for (const e of d.b) e.setVel(add(how.v, cross(how.spin, sub(e.c, d.com))), how.spin);
+      d.read();
+      startFall(d, 'air');
+    } else startBalance(d);
     d.reason = 'bike';
     d.alarm = 1;
-    const F = { p, d, rig, t: 0, still: 0, held: [], m: Array.from({ length: 22 }, () => new Float64Array(12)) };
+    const F = { p, d, rig, how, t: 0, still: 0, held: [], m: Array.from({ length: 22 }, () => new Float64Array(12)) };
     this.bones(F);
     // whatever hangs on a hand or the head keeps its place there
     for (let i = 22; i < bones.length / 12; i++) F.held.push(times(inverse(F.m[holder(i)]), times(M, bones.subarray(i * 12, i * 12 + 12))));
@@ -157,7 +165,7 @@ export class Falls {
     for (const v of cars)
       if (v.B && near(v.x, v.z, 14)) {
         seen.add(v);
-        this.mover(v, v.B, 0.22, v.B[4] > 3.5 ? 3 : 1.5);
+        this.mover(v, v.B, 0.22, v.B[4] > 3.5 ? 3 : 1.5, v.B[4] > 1.4 && v.B[4] < 2.5 ? 0.88 : 0);
       }
     for (const [k, m] of this.movers)
       if (!seen.has(k)) {
@@ -165,6 +173,7 @@ export class Falls {
         this.movers.delete(k);
       }
     for (const F of this.L) this.ground(F.d.com[0], F.d.com[2]);
+    for (const T of this.things) this.ground(T.b.p[0], T.b.p[2]);
     this.left = Math.min(this.left + dt, STEPS * DT);
     const n = Math.floor(this.left / DT);
     this.left -= n * DT;
@@ -178,6 +187,14 @@ export class Falls {
       const d = F.d,
         up = d.mode === 'anim';
       F.t += dt;
+      if (F.how) {
+        // the rider lies for less long, and squirms off a kerb for less long, than people do
+        if (d.mode === 'ground') {
+          d.gs.down = Math.min(d.gs.down, 0.2);
+          d.gs.slid ??= 3;
+        }
+        if (d.mode === 'getup' && d.gu !== F.gu) (F.gu = d.gu).base *= 1.8;
+      }
       d.read();
       for (const e of d.events) if (e.v > 1.6 && e.part <= I.head && e.other.fixed) this.thump = Math.max(this.thump, e.v);
       d.events.length = 0;
@@ -190,6 +207,25 @@ export class Falls {
       F.yaw = Math.PI - d.animRoot.yaw;
       F.lost = !c.every(Number.isFinite) || c[1] < -3;
     }
+    for (const T of this.things) this.where(T);
+  }
+  /** Something loose near somebody who falls: it flies, slides and comes to rest until the last of them is up. shape: as in world.js, round the origin of what is drawn; at: { x, y, z, q }. */
+  loose(shape, at, v, spin, kg) {
+    const T = { ...at, knock: 0 };
+    T.b = this.w.add({ shape, pos: [at.x - this.o[0], at.y, at.z - this.o[1]], q: at.q, motion: 'dynamic', layer: 3, mass: kg, friction: 0.45, restitution: 0.15, angDamp: 0.4, ccd: true, maxW: 14 });
+    T.b.read();
+    T.b.setVel(v, spin);
+    T.b.onHit = (o, _, s) => (T.knock = Math.max(T.knock, Math.abs(s)));
+    this.things.push(T);
+    return T;
+  }
+  where(T) {
+    const { p, q, v } = T.b.read();
+    T.x = p[0] + this.o[0];
+    T.y = p[1];
+    T.z = p[2] + this.o[1];
+    T.q = q;
+    T.v = v;
   }
   /** Is this spot of the ground under, or within r of, any part of F? */
   over(F, x, z, r) {
@@ -201,16 +237,19 @@ export class Falls {
     this.L.splice(i, 1);
     F.d.dispose();
   }
-  /** Something that moves by itself and pushes people: a box with its bottom at y0 and its top at y1. */
-  mover(k, [x, z, dx, dz, h, w], y0, y1) {
+  /** Something that moves by itself and pushes people: a box with its bottom at y0 and its top at y1; with a hood, its two ends are only that high, so that people go over them. */
+  mover(k, [x, z, dx, dz, h, w], y0, y1, hood) {
     const to = [x - this.o[0], (y0 + y1) / 2, z - this.o[1]],
       q = qyaw(Math.atan2(dx, dz));
+    const mid = (y0 + y1) / 2,
+      box = (half, pos) => ({ type: 'box', half, r: 0.05, pos }),
+      shape = hood ? { type: 'compound', parts: [box([w, (hood - y0) / 2, h], [0, (hood + y0) / 2 - mid, 0]), box([w * 0.86, (y1 - hood) / 2, h * 0.5], [0, (y1 + hood) / 2 - mid, 0])] } : box([w, (y1 - y0) / 2, h]);
     let m = this.movers.get(k);
     if (m && len(sub(to, m.z)) > 3) {
       this.w.remove(m.b);
       m = null;
     } // it was put somewhere else
-    if (!m) this.movers.set(k, (m = { b: this.w.add({ shape: { type: 'box', half: [w, (y1 - y0) / 2, h], r: 0.05 }, pos: to, q, motion: 'kinematic', layer: 1, friction: 0.4 }), a: to, z: to, q }));
+    if (!m) this.movers.set(k, (m = { b: this.w.add({ shape, pos: to, q, motion: 'kinematic', layer: 1, friction: 0.4 }), a: to, z: to, q }));
     m.z = to;
     m.q = q;
   }
@@ -274,6 +313,8 @@ export class Falls {
   sweep() {
     for (const L of this.tiles.values()) for (const b of L) this.w.remove(b);
     for (const m of this.movers.values()) this.w.remove(m.b);
+    for (const T of this.things) this.w.remove(T.b);
+    this.things.length = 0;
     this.w.remove(this.floor);
     this.tiles.clear();
     this.sides.clear();
