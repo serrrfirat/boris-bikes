@@ -1,6 +1,6 @@
 // The other people riding through London right now. Sends where you are to the server in world/, and draws whoever is near. Without a server (see README.md) the game is played alone and none of this runs.
 import * as THREE from 'three';
-import { write, unpack, SIZE } from '../world/wire.mjs';
+import { write, unpack, tidy, SIZE } from '../world/wire.mjs';
 import { angleTo, clamp, damp, lerp } from './data.js';
 import { Fleet } from './world.js';
 
@@ -10,16 +10,16 @@ const ADDRESS = self.WORLD || (LOCAL && ASK.get('world')) || '';
 const EVERY = .1, BEHIND = 220; // sends ten times a second; shows the others this many ms ago, so that there is always a next place to glide to
 const TAG = 80, CAPSULE = 1.85;
 export const COATS = [0x9b3b2d, 0xd2a63c, 0x2d5a8a, 0x3f7a4a, 0x7a3f78, 0xd0673a, 0x23262b, 0xc9c2b2, 0x2f8a88, 0xb84a6a, 0x5b4a3a, 0x6e7bb0];
-// Names are put together from these lists and never typed in, so nobody has to read what a stranger thought was funny.
+// Whoever has not typed a name gets one put together from these lists.
 const FIRST = ['Scarlet', 'Foggy', 'Brisk', 'Mellow', 'Rainy', 'Golden', 'Merry', 'Dapper', 'Nimble', 'Sleepy', 'Jolly', 'Quiet', 'Copper', 'Velvet', 'Breezy', 'Lucky', 'Amber', 'Plucky', 'Silver', 'Early', 'Gentle', 'Hasty', 'Misty', 'Royal'];
 const LAST = ['Heron', 'Fox', 'Pigeon', 'Corgi', 'Raven', 'Swan', 'Otter', 'Badger', 'Magpie', 'Robin', 'Teapot', 'Crumpet', 'Bowler', 'Brolly', 'Lantern', 'Thimble', 'Muffin', 'Piccadilly', 'Barnaby', 'Kipper', 'Sparrow', 'Biscuit', 'Marmalade', 'Whistle'];
-export const nameOf = n => FIRST[n % FIRST.length] + ' ' + LAST[Math.floor(n / FIRST.length) % LAST.length], anyName = () => Math.floor(Math.random() * FIRST.length * LAST.length);
+export const nameOf = n => typeof n === 'string' ? tidy(n) || nameOf(0) : FIRST[n % FIRST.length] + ' ' + LAST[Math.floor(n / FIRST.length) % LAST.length], anyName = () => Math.floor(Math.random() * FIRST.length * LAST.length);
 
 export class Together {
   /** ui: the game's UI, whose `saved` holds the rider's name and whether they want company. */
   constructor(ui, sound) {
-    this.ui = ui; this.sound = sound; this.there = !!ADDRESS; this.near = new Map(); this.online = 0; this.code = ''; this.list = []; this.wait = 0; this.tries = 0; this.buf = new DataView(new ArrayBuffer(SIZE)); this.with = ASK.get('with') || '';
-    const s = ui.saved; if (!Number.isInteger(s.name) || s.name < 0) s.name = anyName(); s.coat ??= Math.floor(Math.random() * COATS.length);
+    this.ui = ui; this.sound = sound; this.there = !!ADDRESS; this.near = new Map(); this.online = 0; this.code = ''; this.list = []; this.all = []; this.wait = 0; this.tries = 0; this.buf = new DataView(new ArrayBuffer(SIZE)); this.with = ASK.get('with') || '';
+    const s = ui.saved; if (!(Number.isInteger(s.name) && s.name >= 0) && !tidy(s.name)) s.name = anyName(); s.coat ??= Math.floor(Math.random() * COATS.length);
     // the same secret for as long as this tab is open, so that an invitation still works after a reload
     try { this.key = sessionStorage.getItem('london-bike-rider'); } catch {} if (!this.key) { this.key = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); try { sessionStorage.setItem('london-bike-rider', this.key); } catch {} }
     this.first = new Promise(r => this.met = r); if (this.on) this.open(); else this.met(null);
@@ -29,20 +29,27 @@ export class Together {
   /** Where to start: beside a friend or near other riders, or null. Does not wait long: London opens without company too. */
   start(ms = 1500) { return Promise.race([this.first, new Promise(r => setTimeout(r, ms, null))]); }
 
-  open() {
-    clearTimeout(this.again); if (this.ws || !this.on) return; let ws; try { const u = new URL(ADDRESS, document.baseURI); u.protocol = u.protocol.replace('http', 'ws'); ws = this.ws = new WebSocket(u); } catch { this.met(null); return; }
+  /** next: opens a second line and moves over to it once it is ready. Many hosts cut every line after five minutes; this way nobody blinks out of London when they do. */
+  open(next = false) {
+    if (!next) clearTimeout(this.again); if (!this.on || (next ? this.next || !this.ws : this.ws)) return; let ws; try { const u = new URL(ADDRESS, document.baseURI); u.protocol = u.protocol.replace('http', 'ws'); ws = new WebSocket(u); if (next) this.next = ws; else this.ws = ws; } catch { this.met(null); return; }
     ws.binaryType = 'arraybuffer'; ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', key: this.key, name: this.ui.saved.name, coat: this.ui.saved.coat, with: this.with || undefined }));
-    ws.onmessage = e => { if (this.ws === ws) typeof e.data === 'string' ? this.hear(JSON.parse(e.data)) : this.see(unpack(e.data)); };
-    ws.onclose = e => { if (this.ws !== ws) return; this.drop(); this.met(null); if (e.code === 4001) { this.elsewhere = true; return; } this.again = setTimeout(() => this.open(), e.code === 4002 ? 60000 : Math.min(30000, 1000 * 2 ** this.tries++) * (.7 + Math.random() * .6)); };
+    ws.onmessage = e => { if (this.next === ws && typeof e.data === 'string') { const o = this.ws; this.ws = ws; this.next = null; for (const r of this.near.values()) r.old = true; setTimeout(() => { for (const r of this.near.values()) if (r.old) { r.tag?.remove(); this.near.delete(r.id); } }, 1500); o?.close(); } if (this.ws === ws) typeof e.data === 'string' ? this.hear(JSON.parse(e.data)) : this.see(unpack(e.data)); };
+    ws.onclose = e => { if (this.next === ws) { this.next = null; if (this.ws?.readyState > 1) { this.drop(); this.open(); } else this.turn = setTimeout(() => this.open(true), 10000); return; } if (this.ws !== ws || e.code === 4001 && this.next) return; this.drop(); this.met(null); if (e.code === 4001) { this.elsewhere = true; return; } this.full = e.code === 4002; this.again = setTimeout(() => this.open(), e.code === 4002 ? 60000 : Math.min(20000, 400 * 2 ** this.tries++) * (.7 + Math.random() * .6)); };
   }
-  drop() { this.ws = null; this.online = 0; this.code = ''; this.clock = undefined; for (const r of this.near.values()) r.tag?.remove(); this.near.clear(); }
+  drop() { clearTimeout(this.turn); this.ws = null; this.online = 0; this.code = ''; this.all = []; this.clock = undefined; for (const r of this.near.values()) r.tag?.remove(); this.near.clear(); }
   /** Ride alone, or with the others again. */
-  alone(yes) { this.ui.saved.alone = !!yes; this.elsewhere = false; clearTimeout(this.again); const ws = this.ws; this.drop(); ws?.close(); this.tries = 0; this.open(); }
-  rename() { this.ui.saved.name = anyName(); if (this.on) this.alone(false); }
+  alone(yes) { this.ui.saved.alone = !!yes; this.elsewhere = false; clearTimeout(this.again); const { ws, next } = this; this.next = null; next?.close(); this.drop(); ws?.close(); this.tries = 0; this.open(); }
+  /** Takes the name somebody typed, or without one makes one up. */
+  rename(name) { const n = this.ui.saved.name = tidy(name) || anyName(); clearTimeout(this.soon); this.soon = setTimeout(() => { if (this.ws?.readyState === 1 && this.code) this.ws.send(JSON.stringify({ t: 'name', name: n })); }, 400); return nameOf(n); }
+  /** How it is going, in words, for the menu. */
+  get news() { return this.elsewhere ? 'You are riding in another window.' : this.code ? this.online > 1 ? `${this.online} riding now` : 'Nobody else is riding just now' : this.full ? 'London is full. Trying again soon' : this.tries > 2 ? 'Cannot reach the others. Trying again' : 'Looking for the others'; }
 
   hear(m) {
-    if (m.t === 'welcome') { this.tries = 0; this.code = m.code; this.online = m.online; if (this.with) this.friend = m.friend; this.with = ''; this.met(m.at); }
-    if (m.t === 'meet') { this.near.get(m.id)?.tag?.remove(); this.near.set(m.id, { id: m.id, name: nameOf(m.name), color: COATS[m.coat] ?? COATS[0], S: [], x: 0, y: 0, z: 0, yaw: 0, roll: 0, v: 0, gone: true, state: { roll: 0, crank: 0, speed: 0 }, look: Math.random() * .25 }); }
+    if (m.t === 'welcome') { this.tries = 0; this.full = false; this.id = m.id; this.code = m.code; this.asked = 0; this.online = Math.max(1, m.online); clearTimeout(this.turn); this.turn = setTimeout(() => this.open(true), this.lasts || 200000 + Math.random() * 40000); if (this.with) this.friend = m.friend; this.with = ''; this.met(m.at); }
+    if (m.t === 'meet' && this.near.has(m.id)) { const r = this.near.get(m.id); r.old = false; r.name = nameOf(m.name); if (r.tag) r.tag.textContent = r.name; }
+    else if (m.t === 'meet') { this.near.get(m.id)?.tag?.remove(); this.near.set(m.id, { id: m.id, name: nameOf(m.name), color: COATS[m.coat] ?? COATS[0], S: [], x: 0, y: 0, z: 0, yaw: 0, roll: 0, v: 0, gone: true, state: { roll: 0, crank: 0, speed: 0 }, look: Math.random() * .25 }); }
+    if (m.t === 'name') { const r = this.near.get(m.id); if (r) { r.name = nameOf(m.name); if (r.tag) r.tag.textContent = r.name; } }
+    if (m.t === 'map') this.all = m.all.filter(q => q[0] !== this.id).map(([id, name, x, z, off]) => ({ id, name: nameOf(name), x, z, off: !!off }));
     if (m.t === 'part') { this.near.get(m.id)?.tag?.remove(); this.near.delete(m.id); }
     if (m.t === 'bell') { const r = this.near.get(m.id), e = this.ear; if (r && !r.gone && e) { const dx = r.x - e.x, dz = r.z - e.z, d = Math.hypot(dx, dz); if (d < 120) this.sound.one('bell', .34 / (1 + d / 9), { send: .35, low: clamp(14000 - d * 110, 1500, 14000), pan: d < 1 ? 0 : clamp((dx * e.rx + dz * e.rz) / d, -1, 1) * .8 }); } }
   }
@@ -57,9 +64,10 @@ export class Together {
   /** Once a frame. off: not on the bike just now. high: looking down from the map. */
   update(dt, t, bike, camera, { off = false, high = false } = {}) {
     if (!this.fleet) return; const p = bike.pos, ws = this.ws; this.wait += dt; if (this.wait >= EVERY && ws?.readyState === 1 && this.code && ws.bufferedAmount < 4096) { this.wait = Math.min(this.wait - EVERY, EVERY); write(this.buf, 0, { x: p.x, z: p.z, yaw: bike.yaw, v: bike.v, lean: bike.lean, hop: bike.air > 0 ? bike.y : 0, off }); ws.send(this.buf.buffer); }
+    if (this.code && ws?.readyState === 1 && performance.now() - (this.asked || -1e9) > (high ? 1000 : 4000)) { this.asked = performance.now(); ws.send('{"t":"map"}'); } // where everybody is: often while looking at the city map, now and then while riding
     this.ear = { x: p.x, z: p.z, rx: Math.cos(bike.camYaw + bike.look), rz: Math.sin(bike.camYaw + bike.look) }; const at = performance.now() - this.clock - BEHIND; this.list.length = 0;
     for (const r of this.near.values()) { this.glide(r, at, dt); if (!r.gone) this.list.push(r); }
-    this.fleet.list = this.list; this.fleet.place(p.x, p.z, high); this.fleet.draw(t); for (const r of this.near.values()) this.label(r, dt, camera, high);
+    for (const q of this.all) { const r = this.near.get(q.id); if (r && !r.gone) { q.x = r.x; q.z = r.z; } } this.fleet.list = this.list; this.fleet.place(p.x, p.z, high); this.fleet.draw(t); for (const r of this.near.values()) this.label(r, dt, camera, high);
   }
   /** Puts a rider where they were at that moment, between the two places known around it. If the news is late they roll on for a moment, then wait. */
   glide(r, at, dt) {

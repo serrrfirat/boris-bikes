@@ -11,6 +11,10 @@ export function write(d, o, q) {
 }
 export const read = (d, o) => ({ off: !!(d.getUint8(o) & OFF_BIKE), hop: d.getUint8(o + 1) / 100, lean: d.getInt8(o + 2) / 100, v: d.getInt16(o + 4, true) / 100, yaw: d.getUint16(o + 6, true) / 65536 * TURN, x: d.getFloat32(o + 8, true), z: d.getFloat32(o + 12, true) });
 
+/** A name somebody typed, made fit to show: one line of at most 20 letters, digits, spaces and . ' - _ in any alphabet. '' if nothing is left. */
+export const MOST_NAME = 20;
+export const tidy = s => typeof s !== 'string' ? '' : [...s.slice(0, 200).normalize('NFKC').replace(/’/g, "'").replace(/\s+/g, ' ').replace(/[^\p{L}\p{M}\p{N} .'_-]/gu, '').replace(/(\p{M}{2})\p{M}+/gu, '$1').replace(/ +/g, ' ').trim()].slice(0, MOST_NAME).join('').trim();
+
 // What the server sends ten times a second: how many follow (1 byte), 1 unused, riders in all of London (2), the server's clock in ms (4), and then for each rider nearby a number (4) and the 16 bytes above.
 export const head = (d, n, online, now) => { d.setUint8(0, n); d.setUint8(1, 0); d.setUint16(2, Math.min(65535, online), true); d.setUint32(4, now >>> 0, true); };
 export function unpack(buf) {
