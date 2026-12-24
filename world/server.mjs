@@ -4,11 +4,12 @@
 //   GET /...      the built game, if SITE names its folder
 import http from 'node:http'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { createReadStream } from 'node:fs'; import { stat } from 'node:fs/promises';
 import { WebSocketServer } from 'ws';
-import { SIZE, HEAD, EACH, head, read, tidy } from './wire.mjs';
+import { SIZE, HEAD, EACH, head, read, tidy, VOICE } from './wire.mjs';
 
 const { PORT = 8080 } = process.env, MOST = +process.env.MAX_RIDERS || 300, SITE = process.env.SITE ? path.resolve(process.env.SITE) : '';
 const FROM = (process.env.ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean); // empty: only pages from this same address
 const TICK = 100, NEAR = 250, LOSE = 300 /* a little further, so that nobody flickers at the edge */, CROWD = 30, QUIET = 5000, REACH = 20000;
+const HEARD = 40 /* metres, as in src/voice.js */, VOICES = 6; // how many can be heard at once
 const NAMES = 1e6, COATS = 12;
 
 // ---- the riders
@@ -35,16 +36,25 @@ function map(now) { if (now - drawn >= 1000) { drawn = now; sheet = JSON.stringi
 function hello(r, m) {
   if (r.code || typeof m.key !== 'string' || !/^[\w-]{16,64}$/.test(m.key)) return r.ws.close(1008, 'bad hello');
   const code = codeOf(m.key), old = byCode.get(code); if (!old && byCode.size >= MOST) return r.ws.close(4002, 'London is full'); r.code = code; r.name = nameIn(m.name); r.coat = Number.isInteger(m.coat) && m.coat >= 0 && m.coat < COATS ? m.coat : 0;
-  if (old) { for (const k of ['id', 'at', 'raw', 'seen', 'rang']) r[k] = old[k]; for (const o of riders) if (o.met.delete(old)) { o.met.add(r); if (old.name !== r.name) say(o, { t: 'name', id: r.id, name: r.name }); } leave(old); old.ws.close(4001, 'riding elsewhere'); } byCode.set(code, r); // the same rider on a new line: the others notice nothing
+  if (old) { for (const k of ['id', 'at', 'raw', 'seen', 'rang', 'ears']) r[k] = old[k]; for (const o of riders) if (o.met.delete(old)) { o.met.add(r); if (old.name !== r.name) say(o, { t: 'name', id: r.id, name: r.name }); } leave(old); old.ws.close(4001, 'riding elsewhere'); } byCode.set(code, r); // the same rider on a new line: the others notice nothing
   const friend = typeof m.with === 'string' && m.with ? byCode.get(m.with) : undefined, there = friend && friend !== r && friend.at;
   say(r, { t: 'welcome', id: r.id, code: r.code, online: active.length, at: there ? place(there) : company(), friend: m.with ? !!there : undefined });
 }
 
-function leave(r) { if (r.gone) return; r.gone = true; riders.delete(r); if (byCode.get(r.code) === r) byCode.delete(r.code); }
+/** Passes a voice on to those close by who want to hear any. Nothing of it is kept. */
+function speak(r, data, now) {
+  if (!r.at || !r.ears || now - r.seen > QUIET || data.length < 4) return; let b; for (const o of active) {
+    if (o === r || !o.ears || !o.met.has(r) || apart(o.at, r.at) > HEARD || o.ws.bufferedAmount > 16384) continue; if (!o.voices.has(r) && o.voices.size >= VOICES) { for (const [q, t] of o.voices) if (now - t > 1000) o.voices.delete(q); if (o.voices.size >= VOICES) continue; } o.voices.set(r, now);
+    if (!b) { b = Buffer.alloc(data.length + 4); b[0] = VOICE; b.writeUInt32LE(r.id, 1); data.copy(b, 5, 1); } o.ws.send(b);
+  }
+}
+
+function leave(r) { if (r.gone) return; r.gone = true; riders.delete(r); for (const o of riders) o.voices.delete(r); if (byCode.get(r.code) === r) byCode.delete(r.code); }
 
 function heard(r, data, binary) {
-  const now = Date.now(); r.room = Math.min(60, r.room + (now - r.last) * .03); r.last = now; if (r.room < 1) return r.ws.close(1008, 'too much'); r.room--; // 30 messages a second for long; the game sends 10
+  const now = Date.now(); r.room = Math.min(60, r.room + (now - r.last) * .045); r.last = now; if (r.room < 1) return r.ws.close(1008, 'too much'); r.room--; // 45 messages a second for long; the game sends 10, and 17 more while its rider talks
   if (binary) {
+    if (data[0] === VOICE) return speak(r, data, now);
     if (!r.code || data.length !== SIZE) return r.ws.close(1008, 'bad place'); const q = read(new DataView(data.buffer, data.byteOffset, SIZE), 0);
     if (!(Math.abs(q.x) < REACH && Math.abs(q.z) < REACH)) return r.ws.close(1008, 'bad place'); // NaN fails this too
     r.at = q; r.raw = Buffer.from(data); r.seen = now; return;
@@ -52,6 +62,7 @@ function heard(r, data, binary) {
   let m; try { m = JSON.parse(data.toString()); } catch { return r.ws.close(1008, 'bad message'); }
   if (m?.t === 'hello') return hello(r, m);
   if (!r.code || !m) return;
+  if (m.t === 'ears') r.ears = !!m.on;
   if (m.t === 'map' && now - (r.asked || 0) > 900 && r.ws.bufferedAmount < 32768) { r.asked = now; r.ws.send(map(now)); }
   if (m.t === 'name' && now - (r.named || 0) > 250) { r.named = now; r.name = nameIn(m.name); for (const o of riders) if (o.met.has(r)) say(o, { t: 'name', id: r.id, name: r.name }); }
   if (m.t === 'bell' && r.at && now - (r.rang || 0) > 250) { r.rang = now; for (const o of active) if (o !== r && o.met.has(r)) say(o, { t: 'bell', id: r.id }); }
@@ -92,7 +103,7 @@ server.on('upgrade', (q, s, h) => {
   s.on('error', () => {}); if (q.url.split('?')[0] !== '/world' || !ours(q)) return s.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
   wss.handleUpgrade(q, s, h, ws => {
     if (riders.size >= MOST + 5) return ws.close(4002, 'London is full');
-    const r = { ws, id: next++, code: '', name: 0, coat: 0, at: null, raw: null, seen: 0, met: new Set(), told: 0, room: 60, last: Date.now(), alive: true }; riders.add(r);
+    const r = { ws, id: next++, code: '', name: 0, coat: 0, at: null, raw: null, seen: 0, met: new Set(), told: 0, ears: false, voices: new Map(), room: 60, last: Date.now(), alive: true }; riders.add(r);
     ws.on('message', (d, b) => { if (!r.gone) heard(r, d, b); }); ws.on('pong', () => { r.alive = true; }); ws.on('close', () => leave(r)); ws.on('error', () => {}); setTimeout(() => { if (!r.code) ws.close(1008, 'no hello'); }, 10000).unref();
   });
 });
