@@ -2,7 +2,7 @@
 
 A small service that lets people see each other ride. Each game sends its rider's place ten times a second, and the server passes it on to the 30 nearest riders within 250 m. Everybody is in the same London. Traffic and pedestrians are still each player's own.
 
-Nothing is stored: no accounts, no addresses, no log of who rode where. When a rider leaves, the server forgets them. Names are put together by the game from fixed lists, so nobody can type one in.
+Nothing is stored: no accounts, no addresses, no log of who rode where. When a rider leaves, the server forgets them. Riders can type a name of up to 20 letters and digits, which everybody sees; it is not checked for rude words. Until then the game makes one up. The city map shows everybody in London by name.
 
 ## Run it
 
@@ -10,13 +10,13 @@ Nothing is stored: no accounts, no addresses, no log of who rode where. When a r
 
 The `Dockerfile` in the main folder makes one image of both. It listens on `PORT` (8080), and its health path is `/healthz`.
 
-**Run exactly one copy of it.** Two copies are two separate Londons, whose riders cannot see each other. The host must pass WebSockets through, on `/world`. If the line drops, as it does when a new version goes out, games connect again by themselves.
+**Run exactly one copy of it.** Two copies are two separate Londons, whose riders cannot see each other. The host must pass WebSockets through, on `/world`. If the line drops, as it does when a new version goes out, games connect again by themselves. Many hosts also cut every line after five minutes, so each game moves to a new one after about four, and the other riders notice nothing.
 
 | Setting | What it does |
 |---|---|
 | `PORT` | 8080 unless set |
 | `SITE` | Folder of the built game to serve. Without it only the WebSocket is there |
-| `MAX_RIDERS` | 300 unless set. More are turned away and ride alone |
+| `MAX_RIDERS` | 300 unless set (70 in the `Dockerfile`, because some hosts pass on only 80 requests at a time, and each rider holds one). More are turned away and ride alone |
 | `ORIGINS` | Addresses whose pages may connect, separated by commas. Unless set, only pages from the server's own address |
 
 If the game is hosted elsewhere, build it with `WORLD_URL=wss://your-server/world` and put the game's address in `ORIGINS`. Without `WORLD_URL` the game is built for riding alone.
@@ -34,8 +34,10 @@ Places are binary (`wire.mjs`); the rest is JSON.
 | From | Message | Meaning |
 |---|---|---|
 | game | `hello` `{key, name, coat, with}` | `key` is a secret of this tab, `with` the word from an invitation link |
-| server | `welcome` `{code, at, friend, online}` | `code` goes in your own invitation link, `at` is where to start |
+| server | `welcome` `{id, code, at, friend, online}` | `code` goes in your own invitation link, `at` is where to start |
 | server | `meet` `{id, name, coat}`, `part` `{id}` | somebody came near, or went |
+| game | `name` `{name}` | a new name. The server passes it on with the rider's `id` |
+| game | `map` | asks where everybody is; the answer is `map` `{all: [[id, name, x, z, off the bike]]}` |
 | both | `bell` | rung, and heard by those nearby |
 
 A rider can still send false places if they set out to. They could turn up in odd spots, but riders pass through one another, so they cannot get in anybody's way.

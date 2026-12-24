@@ -16,6 +16,8 @@ RUN SITE_URL="$SITE_URL" COUNT_URL="$COUNT_URL" WORLD_URL=/world npm run build
 FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production SITE=/app/site
+# Hosts such as Cloud Run and Terminum pass on 80 requests at a time, and every rider holds one. The rest is left free, so that the page still opens when London is full.
+ENV MAX_RIDERS=70
 COPY world/package.json world/package-lock.json ./
 RUN npm ci --omit=dev
 COPY world/server.mjs world/wire.mjs ./

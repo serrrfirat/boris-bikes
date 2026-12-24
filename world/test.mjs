@@ -1,13 +1,13 @@
 // Plays the server with small pretend riders: node test.mjs. `node test.mjs load 300` rides that many at once instead and prints what it costs.
 import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import path from 'node:path'; import http from 'node:http'; import assert from 'node:assert/strict'; import WebSocket from 'ws';
-import { write, read, unpack, SIZE } from './wire.mjs';
+import { write, read, unpack, tidy, SIZE } from './wire.mjs';
 const PORT = 5393, at = `localhost:${PORT}`, crowd = process.argv[2] === 'load' ? +process.argv[3] || 200 : 0, site = mkdtempSync(path.join(tmpdir(), 'site-')); writeFileSync(path.join(site, 'index.html'), 'the game'); writeFileSync(path.join(site, '.secret'), 'no'); mkdirSync(path.join(site, 'assets')); writeFileSync(path.join(site, 'assets', 'a.js'), '1'); writeFileSync(site + '-other', 'no');
 const p = spawn(process.execPath, ['server.mjs'], { cwd: import.meta.dirname, env: { ...process.env, PORT, SITE: site, ORIGINS: '', MAX_RIDERS: crowd ? crowd + 5 : 8 }, stdio: ['ignore', 'pipe', 'inherit'] }); process.on('exit', () => p.kill('SIGKILL')); await new Promise(r => p.stdout.once('data', r));
 const wait = ms => new Promise(r => setTimeout(r, ms)), till = async (f, what, ms = 3000) => { for (const t = Date.now(); !f();) { assert(Date.now() - t < ms, 'waited in vain: ' + what); await wait(20); } };
 let n = 0; async function rider(o = {}) {
   const w = new WebSocket(`ws://${at}/world`, { origin: o.origin ?? `http://${at}` }), r = { w, met: new Map(), bells: 0, snaps: 0, bytes: 0, key: o.key ?? 'test-rider-number-' + ++n, late: [] }; w.binaryType = 'arraybuffer';
-  w.on('message', (d, b) => { if (b) { r.snaps++; r.bytes += d.byteLength; r.last = unpack(d); return; } const m = JSON.parse(d); if (m.t === 'welcome') r.hi = m; if (m.t === 'meet') r.met.set(m.id, m); if (m.t === 'part') r.met.delete(m.id); if (m.t === 'bell') r.bells++; }); w.on('error', () => {}); w.on('close', (c) => { r.closed = c; });
-  r.go = (x, z, q = {}) => { const b = new DataView(new ArrayBuffer(SIZE)); write(b, 0, { x, z, yaw: 1, v: 5, lean: 0, ...q }); w.send(b.buffer); }; await new Promise(k => { w.once('open', k); w.once('close', k); }); if (r.closed === undefined && o.hello !== false) { w.send(JSON.stringify({ t: 'hello', key: r.key, name: 5, coat: 2, with: o.with })); await till(() => r.hi || r.closed, 'a welcome'); } return r;
+  w.on('message', (d, b) => { if (b) { r.snaps++; r.bytes += d.byteLength; r.last = unpack(d); return; } const m = JSON.parse(d); if (m.t === 'welcome') r.hi = m; if (m.t === 'meet') r.met.set(m.id, m); if (m.t === 'part') r.met.delete(m.id); if (m.t === 'bell') r.bells++; if (m.t === 'name') r.met.get(m.id).name = m.name; if (m.t === 'map') r.map = m.all; }); w.on('error', () => {}); w.on('close', (c) => { r.closed = c; });
+  r.go = (x, z, q = {}) => { const b = new DataView(new ArrayBuffer(SIZE)); write(b, 0, { x, z, yaw: 1, v: 5, lean: 0, ...q }); w.send(b.buffer); }; await new Promise(k => { w.once('open', k); w.once('close', k); }); if (r.closed === undefined && o.hello !== false) { w.send(JSON.stringify({ t: 'hello', key: r.key, name: o.name ?? 5, coat: 2, with: o.with })); await till(() => r.hi || r.closed, 'a welcome'); } return r;
 }
 const keep = (r, ...a) => { r.go(...a); r.beat = setInterval(() => r.go(...a), 100); return r; };
 
@@ -27,6 +27,19 @@ const tests = {
   async 'an invitation leads to the friend, and a newcomer to other riders'() {
     const a = await rider(); assert.equal(a.hi.at, null); keep(a, 500, -200); await wait(250); const b = await rider({ with: a.hi.code }); assert.equal(b.hi.friend, true); assert.equal(b.hi.at.x, 500); const c = await rider(); assert.equal(c.hi.at.z, -200); assert.equal(c.hi.friend, undefined); const d = await rider({ with: 'nobody' }); assert.equal(d.hi.friend, false); assert(!JSON.stringify([...b.met.values()]).includes(a.hi.code), 'the invitation is not shown to strangers');
     const a2 = await rider({ key: a.key }); await till(() => a.closed === 4001, 'the older window closing'); assert.equal(a2.hi.code, a.hi.code); clearInterval(a.beat); for (const r of [b, c, d, a2]) r.w.close(); await wait(200);
+  },
+  async 'a rider can have a name of their own, and change it'() {
+    assert.equal(tidy('  Zoë   O’Neil '), "Zoë O'Neil"); assert.equal(tidy('李小龍 2'), '李小龍 2'); assert.equal(tidy('<b>\u202e\u200b\n</b>'), 'b b'); assert.equal([...tidy('x'.repeat(90))].length, 20); assert.equal(tidy('🚲🚲'), ''); assert.equal(tidy({}), ''); assert.equal(tidy('a' + '\u0335'.repeat(50)).length, 3);
+    const a = keep(await rider(), 0, 0), b = keep(await rider({ name: ' <Ada> ' }), 9, 0), c = keep(await rider({ name: '🚲' }), 9, 9), of = r => a.met.get(r.hi.id)?.name; await till(() => a.met.size === 2, 'both'); assert.equal(of(b), 'Ada'); assert.equal(of(c), 0);
+    b.w.send('{"t":"name","name":"Grace"}'); await till(() => of(b) === 'Grace', 'the new name'); for (const r of [a, b, c]) { clearInterval(r.beat); r.w.close(); } await wait(200);
+  },
+  async 'the city map shows everybody, however far'() {
+    const a = keep(await rider({ name: 'Ada' }), 0, 0), b = keep(await rider({ name: 'Bo' }), 4000.4, -9, { off: true }), quiet = await rider(); await wait(1200); a.w.send('{"t":"map"}'); await till(() => a.map, 'the map'); assert.deepEqual(a.map, [[a.hi.id, 'Ada', 0, 0, 0], [b.hi.id, 'Bo', 4000, -9, 1]]); assert(!JSON.stringify(a.map).includes(b.hi.code));
+    b.w.send('{"t":"map"}'); b.w.send('{"t":"map"}'); await wait(200); assert.equal(b.closed, undefined); for (const r of [a, b, quiet]) { clearInterval(r.beat); r.w.close(); } await wait(200);
+  },
+  async 'a rider moves to a new line without the others noticing, even when London is full'() {
+    const L = []; for (let i = 0; i < 8; i++) L.push(keep(await rider(), i, 0)); const [a, b] = L; await till(() => a.met.size === 7 && b.met.size === 7, 'everybody'); let parted = 0; a.w.on('message', (d, bin) => { if (!bin && JSON.parse(d).t === 'part') parted++; });
+    const b2 = await rider({ key: b.key }); assert.equal(b2.hi.id, b.hi.id); await till(() => b.closed === 4001 && b2.met.size === 7, 'the change'); clearInterval(b.beat); keep(b2, 1, 0); await wait(300); assert.equal(parted, 0); assert(a.last.list.some(q => q.id === b.hi.id)); assert.equal((await rider()).closed, 4002); for (const r of [...L, b2]) { clearInterval(r.beat); r.w.close(); } await wait(200);
   },
   async 'somebody who leaves or falls silent disappears'() { const a = keep(await rider(), 0, 0), b = keep(await rider(), 10, 0), c = await rider(); c.go(20, 0); await till(() => a.met.size === 2, 'both'); b.w.terminate(); clearInterval(b.beat); await till(() => a.met.size === 1, 'leaving'); await till(() => a.met.size === 0, 'silence', 6500); clearInterval(a.beat); a.w.close(); c.w.close(); await wait(200); },
   async 'nonsense is shown the door'() {

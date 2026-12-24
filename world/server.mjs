@@ -4,7 +4,7 @@
 //   GET /...      the built game, if SITE names its folder
 import http from 'node:http'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { createReadStream } from 'node:fs'; import { stat } from 'node:fs/promises';
 import { WebSocketServer } from 'ws';
-import { SIZE, HEAD, EACH, head, read } from './wire.mjs';
+import { SIZE, HEAD, EACH, head, read, tidy } from './wire.mjs';
 
 const { PORT = 8080 } = process.env, MOST = +process.env.MAX_RIDERS || 300, SITE = process.env.SITE ? path.resolve(process.env.SITE) : '';
 const FROM = (process.env.ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean); // empty: only pages from this same address
@@ -25,12 +25,19 @@ function company() {
   return best && place(best.at);
 }
 
+/** A number stands for a name from the game's own lists; anything else is one that the rider typed. */
+const nameIn = n => Number.isInteger(n) && n >= 0 && n < NAMES ? n : tidy(n) || 0;
+
+/** Everybody in London, for the city map: [id, name, x, z, off the bike]. Written once a second at most, however many ask. */
+let sheet = '', drawn = 0;
+function map(now) { if (now - drawn >= 1000) { drawn = now; sheet = JSON.stringify({ t: 'map', all: active.map(r => [r.id, r.name, Math.round(r.at.x), Math.round(r.at.z), r.at.off ? 1 : 0]) }); } return sheet; }
+
 function hello(r, m) {
   if (r.code || typeof m.key !== 'string' || !/^[\w-]{16,64}$/.test(m.key)) return r.ws.close(1008, 'bad hello');
-  r.code = codeOf(m.key); r.name = Number.isInteger(m.name) && m.name >= 0 && m.name < NAMES ? m.name : 0; r.coat = Number.isInteger(m.coat) && m.coat >= 0 && m.coat < COATS ? m.coat : 0;
-  const old = byCode.get(r.code); if (old) { leave(old); old.ws.close(4001, 'riding elsewhere'); } byCode.set(r.code, r);
+  const code = codeOf(m.key), old = byCode.get(code); if (!old && byCode.size >= MOST) return r.ws.close(4002, 'London is full'); r.code = code; r.name = nameIn(m.name); r.coat = Number.isInteger(m.coat) && m.coat >= 0 && m.coat < COATS ? m.coat : 0;
+  if (old) { for (const k of ['id', 'at', 'raw', 'seen', 'rang']) r[k] = old[k]; for (const o of riders) if (o.met.delete(old)) { o.met.add(r); if (old.name !== r.name) say(o, { t: 'name', id: r.id, name: r.name }); } leave(old); old.ws.close(4001, 'riding elsewhere'); } byCode.set(code, r); // the same rider on a new line: the others notice nothing
   const friend = typeof m.with === 'string' && m.with ? byCode.get(m.with) : undefined, there = friend && friend !== r && friend.at;
-  say(r, { t: 'welcome', code: r.code, online: active.length, at: there ? place(there) : company(), friend: m.with ? !!there : undefined });
+  say(r, { t: 'welcome', id: r.id, code: r.code, online: active.length, at: there ? place(there) : company(), friend: m.with ? !!there : undefined });
 }
 
 function leave(r) { if (r.gone) return; r.gone = true; riders.delete(r); if (byCode.get(r.code) === r) byCode.delete(r.code); }
@@ -44,7 +51,10 @@ function heard(r, data, binary) {
   }
   let m; try { m = JSON.parse(data.toString()); } catch { return r.ws.close(1008, 'bad message'); }
   if (m?.t === 'hello') return hello(r, m);
-  if (m?.t === 'bell' && r.at && now - (r.rang || 0) > 250) { r.rang = now; for (const o of active) if (o !== r && o.met.has(r)) say(o, { t: 'bell', id: r.id }); }
+  if (!r.code || !m) return;
+  if (m.t === 'map' && now - (r.asked || 0) > 900 && r.ws.bufferedAmount < 32768) { r.asked = now; r.ws.send(map(now)); }
+  if (m.t === 'name' && now - (r.named || 0) > 250) { r.named = now; r.name = nameIn(m.name); for (const o of riders) if (o.met.has(r)) say(o, { t: 'name', id: r.id, name: r.name }); }
+  if (m.t === 'bell' && r.at && now - (r.rang || 0) > 250) { r.rang = now; for (const o of active) if (o !== r && o.met.has(r)) say(o, { t: 'bell', id: r.id }); }
 }
 
 /** Ten times a second: everybody hears about the riders near them, the nearest first. */
@@ -81,7 +91,7 @@ const ours = q => { const o = q.headers.origin; if (FROM.length) return FROM.inc
 server.on('upgrade', (q, s, h) => {
   s.on('error', () => {}); if (q.url.split('?')[0] !== '/world' || !ours(q)) return s.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
   wss.handleUpgrade(q, s, h, ws => {
-    if (riders.size >= MOST) return ws.close(4002, 'London is full');
+    if (riders.size >= MOST + 5) return ws.close(4002, 'London is full');
     const r = { ws, id: next++, code: '', name: 0, coat: 0, at: null, raw: null, seen: 0, met: new Set(), told: 0, room: 60, last: Date.now(), alive: true }; riders.add(r);
     ws.on('message', (d, b) => { if (!r.gone) heard(r, d, b); }); ws.on('pong', () => { r.alive = true; }); ws.on('close', () => leave(r)); ws.on('error', () => {}); setTimeout(() => { if (!r.code) ws.close(1008, 'no hello'); }, 10000).unref();
   });
