@@ -34,7 +34,7 @@ node tools/test.mjs report
 
 `npm run build && node tools/smoke.mjs` only checks that the built game starts. It needs no graphics card, and runs on every pull request with the counter's tests (`.github/workflows/ci.yml`).
 
-Suites: docks, sights, startups, starts, jobs, bells, plaques, photos, models, traffic, keys, buttons, panels, touch, saves, speed, lanes, falls. Large suites can be split in parts, such as `jobs 3/15`. Results are in [docs/TEST-REPORT.md](docs/TEST-REPORT.md). Known fault: buildings stick out in 96 narrow lanes.
+Suites: docks, sights, startups, starts, jobs, bells, plaques, photos, models, traffic, keys, buttons, panels, touch, saves, speed, lanes, falls, crashes. Large suites can be split in parts, such as `jobs 3/15`. Results are in [docs/TEST-REPORT.md](docs/TEST-REPORT.md). Known fault: buildings stick out in 96 narrow lanes.
 
 ## Find your way around
 
