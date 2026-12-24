@@ -1,0 +1,14 @@
+# A free test copy of the game and the shared London on Render, for a small group. It falls asleep after 15 quiet minutes and takes about a minute to wake.
+#   https://render.com/deploy?repo=https://github.com/serrrfirat/boris-bikes/tree/shared-world
+services:
+  - type: web
+    name: boris-bikes-together
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: shared-world
+    healthCheckPath: /healthz
+    autoDeployTrigger: 'off'
+    envVars:
+      - key: MAX_RIDERS # the free machine is a small one
+        value: '60'
