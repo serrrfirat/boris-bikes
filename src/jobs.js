@@ -25,5 +25,6 @@ export const LIVERIES = [
   { id: 'plane', name: 'Plane tree', body: 0xb9ad86, trim: 0x5e7340, why: 'Find 20 sights', got: s => s.found.length >= 20 },
   { id: 'pink', name: 'Pedicab pink', body: 0xe0408c, trim: 0xf6e6ee, why: 'Win 6 gold medals', got: s => Object.values(s.medals).filter(m => m === 3).length >= 6 },
   { id: 'tube', name: 'Tube map', body: 0xf2efe6, trim: 0x10307a, why: 'Use 40 docks', got: s => s.docks.length >= 40 },
+  { id: 'courier', name: 'Scoff green', body: 0x0f7a55, trim: 0xf7f5ee, why: 'Deliver 10 orders', got: s => (s.orders?.done || 0) >= 10 },
   { id: 'gold', name: 'Golden bell', body: 0xc79a2c, trim: 0x23262b, why: 'Find all 30 golden bells', got: s => s.bells.length >= 30 },
 ];

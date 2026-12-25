@@ -48,6 +48,11 @@ export function ride(s) {
 /** The riding pose as she sees it herself. The game's eye sits over the saddle, not out over the bars, so her body keeps back under it: looking down she finds her coat, her knees going round and her shoes. foot: 0..1, stopped with the left one down */
 export const OWN = { y: -.07, z: .17, lean: .14, sink: .22 };
 export function own(P, s, foot) { P.hip.y += OWN.y; P.hip.z += OWN.z + (s.stand || 0) * .1; P.hips = E(-.08, 0, 0); P.chest = E(OWN.lean - (s.brake || 0) * .03, -(s.steer || 0) * .2, 0); for (const k of ['handL', 'handR']) P[k] = { ...P[k], q: null }; for (const m of ['L', 'R']) P['foot' + m].pole.x *= 1.6; if (foot > .001) { P.hip.x -= .03 * foot; P.hip.y -= .04 * foot; P.hip.z += .05 * foot; P.footL = mixAim(P.footL, { ...sole('L', -.25, Math.sin(foot * Math.PI) * .05, .06, .12, .05 * (1 - foot)), pole: V(-.3, 0, -1) }, foot); } return P; }
+/** She holds the phone out in her left hand and looks into it. s: { at: [x, y, z], the lens, in the bike's frame; pose: smile, wave or gasp } */
+export function selfie(P, s, t) {
+  const at = V(...s.at), from = V(P.hip.x - .17, P.hip.y + .44, P.hip.z - .14), d = at.clone().add(V(0, -.16, 0)).sub(from), far = Math.min(.56, d.length() * .86); lookTo(P, at, 1, .4);
+  P.handL = { p: from.addScaledVector(d.normalize(), far), q: null, pole: V(-.7, -1, .2), grip: RELAX, lift: .05 }; const f = P.face, g = s.pose === 'gasp'; Object.assign(f, g ? { smile: 0, open: .75, brow: .9, squint: 0, wide: 2 } : { smile: .85, open: .12, brow: .2, squint: .12, wide: .7 }); f.blink = 0; /* nobody keeps a photo with their eyes shut */ f.look = [f.look[0], Math.max(0, f.look[1])]; if (s.pose === 'wave') P.handR = waving(t, P.hip, 1); return P;
+}
 function waving(t, hip, k) { const w = Math.sin(t * 10.5) * k; return { p: V(hip.x + .37 + w * .06, hip.y + .56 + Math.abs(w) * -.01, hip.z - .24), q: turn(SIDE.R.d, SIDE.R.n, V(.1 + w * .4, 1, -.04), V(.12, .02, -1)), pole: V(.6, -1, .15), grip: FLAT, lift: .05 }; }
 // ---------- on foot. path(t) -> [x, z, yaw]; T is the time of one step. Each sole is set down once and stays put until it is lifted.
 export function walk(t, path, T = .52, o = {}) {

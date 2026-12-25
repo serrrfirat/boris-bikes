@@ -12,7 +12,13 @@ The game of whoever rams sees it first and says so (`knock`). The server checks 
 
 Voices are off until a rider turns them on. They pass through the server as they are (Opus, about 3 kB/s for each listener) and are not kept or listened to; a rider can mute somebody, for themselves, in the menu.
 
-Nothing is stored: no accounts, no addresses, no log of who rode where. When a rider leaves, the server forgets them. Riders can type a name of up to 20 letters and digits, which everybody sees; it is not checked for rude words. Until then the game makes one up. The city map shows everybody in London by name.
+Nothing about a ride is stored: no accounts, no addresses, no log of who rode where. When a rider leaves, the server forgets them. Only photos that riders post on Borisgram are kept. Riders can type a name of up to 20 letters and digits, which everybody sees; it is not checked for rude words. Until then the game makes one up. The city map shows everybody in London by name.
+
+## Borisgram
+
+Photos taken with the phone in the game can be posted for everybody to see (`gram.mjs`; requests are listed at the top of that file). They are kept in a Postgres database, with the name the rider goes by, the street, a caption from a fixed list, and a hash that lets the same browser delete them again. The newest 1,000 stay. Each has a public page, `/p/12`, whose picture X and others show as a card.
+
+The server checks that a photo is an ordinary JPEG of a sensible size, but **not what is on it**: somebody who sets out to could post a picture that is not from the game. A photo is hidden once three riders have reported it, and whoever knows `GRAM_KEEPER` can delete any: `curl -X POST -H "x-keeper: $GRAM_KEEPER" https://your-server/gram/12/remove`. A rider can post 8 photos in ten minutes.
 
 ## Run it
 
@@ -27,6 +33,9 @@ The `Dockerfile` in the main folder makes one image of both. It listens on `PORT
 | `PORT` | 8080 unless set |
 | `SITE` | Folder of the built game to serve. Without it only the WebSocket is there |
 | `MAX_RIDERS` | 300 unless set (70 in the `Dockerfile`, because some hosts pass on only 80 requests at a time, and each rider holds one). More are turned away and ride alone |
+| `DATABASE_URL` | A Postgres database for Borisgram. Without it the app says that it is not open yet; the tables are made by themselves |
+| `GRAM` | `memory` keeps the photos only until the server stops, for trying it out |
+| `GRAM_KEEPER` | A password for deleting any photo. Without it only riders can delete their own |
 | `HASTE` | 1 unless set. For the tests: makes the pauses and rounds of tag that many times shorter |
 | `ORIGINS` | Addresses whose pages may connect, separated by commas. Unless set, only pages from the server's own address |
 
@@ -39,6 +48,8 @@ While developing: `ORIGINS=http://localhost:5199 node world/server.mjs`, `npm ru
 `npm test` here plays the server with pretend riders. `node test.mjs load 300` puts 300 riders in one crowd, which is the worst case, and prints the cost: about 60% of one processor, 112 MB, and 23 kB/s to each rider, most of it pedestrians.
 
 `node tools/ram.mjs` in the main folder plays the real game against a pretend rider: ramming, being rammed, tag, and "Leave me be". With a folder as its argument it also takes pictures, which without a graphics card is so slow that the round may run out in between.
+
+`node tools/phone.mjs` in the main folder presses its way through the phone in the real game: an order, photos, a selfie, Borisgram and sharing. Add `touch` for a phone's screen.
 
 `node tools/shared.mjs` in the main folder opens the real game twice and checks that both riders see the same people and the same falls. It needs a game built with `WORLD_URL=/world`, and Chrome.
 
