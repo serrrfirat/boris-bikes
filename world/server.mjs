@@ -4,12 +4,13 @@
 //   GET /...      the built game, if SITE names its folder
 import http from 'node:http'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { createReadStream } from 'node:fs'; import { stat } from 'node:fs/promises';
 import { WebSocketServer } from 'ws';
-import { SIZE, HEAD, EACH, head, read, tidy, VOICE } from './wire.mjs';
+import { SIZE, HEAD, EACH, head, read, tidy, VOICE, PEOPLE, isPeople, MOST_PEOPLE, TOP, LINE, LOOK, FALL } from './wire.mjs';
 
 const { PORT = 8080 } = process.env, MOST = +process.env.MAX_RIDERS || 300, SITE = process.env.SITE ? path.resolve(process.env.SITE) : '';
 const FROM = (process.env.ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean); // empty: only pages from this same address
 const TICK = 100, NEAR = 250, LOSE = 300 /* a little further, so that nobody flickers at the edge */, CROWD = 30, QUIET = 5000, REACH = 20000;
 const HEARD = 40 /* metres, as in src/voice.js */, VOICES = 6; // how many can be heard at once
+const STREET = 5.5 /* messages a second about pedestrians: the game sends 5, and one more when it hands them all over */, BIG = TOP + MOST_PEOPLE * (LINE + LOOK);
 const NAMES = 1e6, COATS = 12;
 
 // ---- the riders
@@ -35,7 +36,7 @@ function map(now) { if (now - drawn >= 1000) { drawn = now; sheet = JSON.stringi
 
 function hello(r, m) {
   if (r.code || typeof m.key !== 'string' || !/^[\w-]{16,64}$/.test(m.key)) return r.ws.close(1008, 'bad hello');
-  const code = codeOf(m.key), old = byCode.get(code); if (!old && byCode.size >= MOST) return r.ws.close(4002, 'London is full'); r.code = code; r.name = nameIn(m.name); r.coat = Number.isInteger(m.coat) && m.coat >= 0 && m.coat < COATS ? m.coat : 0;
+  const code = codeOf(m.key), old = byCode.get(code); if (!old && byCode.size >= MOST) return r.ws.close(4002, 'London is full'); r.code = code; r.people = !!m.people; r.name = nameIn(m.name); r.coat = Number.isInteger(m.coat) && m.coat >= 0 && m.coat < COATS ? m.coat : 0;
   if (old) { for (const k of ['id', 'at', 'raw', 'seen', 'rang', 'ears']) r[k] = old[k]; for (const o of riders) if (o.met.delete(old)) { o.met.add(r); if (old.name !== r.name) say(o, { t: 'name', id: r.id, name: r.name }); } leave(old); old.ws.close(4001, 'riding elsewhere'); } byCode.set(code, r); // the same rider on a new line: the others notice nothing
   const friend = typeof m.with === 'string' && m.with ? byCode.get(m.with) : undefined, there = friend && friend !== r && friend.at;
   say(r, { t: 'welcome', id: r.id, code: r.code, online: active.length, at: there ? place(there) : company(), friend: m.with ? !!there : undefined });
@@ -49,22 +50,35 @@ function speak(r, data, now) {
   }
 }
 
+/** Passes on what a rider's game says about the pedestrians it moves, to the riders who can see that rider. */
+function crowd(r, data, now) {
+  if (!isPeople(data)) return r.ws.close(1008, 'bad people'); if (!r.at || now - r.seen > QUIET) return; r.street = Math.min(4, (r.street ?? 4) + (now - (r.crowd || now)) / 1000 * STREET); r.crowd = now; if (r.street < 1) return; r.street--;
+  const x = data.readFloatLE(12), z = data.readFloatLE(16); if (!(Math.hypot(x - r.at.x, z - r.at.z) < 60)) return; // only round themselves; NaN fails this too
+  const b = Buffer.from(data); b.writeUInt32LE(r.id, 4); b.writeUInt32LE(now >>> 0, 8); for (const o of active) if (o !== r && o.people && o.met.has(r) && o.ws.bufferedAmount < 32768) o.ws.send(b);
+}
+/** One rider has knocked somebody over: the others see it too. */
+function fall(r, m, now) {
+  if (!r.at || !FALL.every(k => Number.isFinite(m[k])) || !(Math.hypot(m.x - r.at.x, m.z - r.at.z) < 70)) return; r.fells = Math.min(6, (r.fells ?? 6) + (now - (r.felled || now)) / 200); r.felled = now; if (r.fells < 1) return; r.fells--; // a car can hit several at once
+  const q = { t: 'fall', by: r.id }; for (const k of FALL) q[k] = m[k]; for (const o of active) if (o !== r && o.people && o.met.has(r)) say(o, q);
+}
+
 function leave(r) { if (r.gone) return; r.gone = true; riders.delete(r); for (const o of riders) o.voices.delete(r); if (byCode.get(r.code) === r) byCode.delete(r.code); }
 
 function heard(r, data, binary) {
-  const now = Date.now(); r.room = Math.min(60, r.room + (now - r.last) * .045); r.last = now; if (r.room < 1) return r.ws.close(1008, 'too much'); r.room--; // 45 messages a second for long; the game sends 10, and 17 more while its rider talks
+  const now = Date.now(); r.room = Math.min(60, r.room + (now - r.last) * .045); r.last = now; if (r.room < 1) return r.ws.close(1008, 'too much'); r.room--; // 45 messages a second for long; the game sends 10, 5 about pedestrians, and 17 more while its rider talks
   if (binary) {
-    if (data[0] === VOICE) return speak(r, data, now);
+    if (data[0] === VOICE) return speak(r, data, now); if (data[0] === PEOPLE && r.code) return crowd(r, data, now);
     if (!r.code || data.length !== SIZE) return r.ws.close(1008, 'bad place'); const q = read(new DataView(data.buffer, data.byteOffset, SIZE), 0);
     if (!(Math.abs(q.x) < REACH && Math.abs(q.z) < REACH)) return r.ws.close(1008, 'bad place'); // NaN fails this too
     r.at = q; r.raw = Buffer.from(data); r.seen = now; return;
   }
-  let m; try { m = JSON.parse(data.toString()); } catch { return r.ws.close(1008, 'bad message'); }
+  if (data.length > 512) return r.ws.close(1008, 'bad message'); let m; try { m = JSON.parse(data.toString()); } catch { return r.ws.close(1008, 'bad message'); }
   if (m?.t === 'hello') return hello(r, m);
   if (!r.code || !m) return;
   if (m.t === 'ears') r.ears = !!m.on;
   if (m.t === 'map' && now - (r.asked || 0) > 900 && r.ws.bufferedAmount < 32768) { r.asked = now; r.ws.send(map(now)); }
   if (m.t === 'name' && now - (r.named || 0) > 250) { r.named = now; r.name = nameIn(m.name); for (const o of riders) if (o.met.has(r)) say(o, { t: 'name', id: r.id, name: r.name }); }
+  if (m.t === 'fall') fall(r, m, now);
   if (m.t === 'bell' && r.at && now - (r.rang || 0) > 250) { r.rang = now; for (const o of active) if (o !== r && o.met.has(r)) say(o, { t: 'bell', id: r.id }); }
 }
 
@@ -97,7 +111,7 @@ export const server = http.createServer((q, r) => {
 });
 
 // ---- the line
-const wss = new WebSocketServer({ noServer: true, maxPayload: 512, perMessageDeflate: false });
+const wss = new WebSocketServer({ noServer: true, maxPayload: BIG, perMessageDeflate: false });
 const ours = q => { const o = q.headers.origin; if (FROM.length) return FROM.includes(o); try { return new URL(o).host === (q.headers['x-forwarded-host'] || q.headers.host); } catch { return false; } };
 server.on('upgrade', (q, s, h) => {
   s.on('error', () => {}); if (q.url.split('?')[0] !== '/world' || !ours(q)) return s.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');

@@ -1,6 +1,6 @@
 // The other people riding through London right now. Sends where you are to the server in world/, and draws whoever is near. Without a server (see README.md) the game is played alone and none of this runs.
 import * as THREE from 'three';
-import { write, unpack, tidy, SIZE, VOICE } from '../world/wire.mjs';
+import { write, unpack, tidy, SIZE, VOICE, PEOPLE, unpackPeople } from '../world/wire.mjs';
 import { angleTo, clamp, damp, lerp } from './data.js';
 import { Fleet } from './world.js';
 import { Voice } from './voice.js';
@@ -34,10 +34,14 @@ export class Together {
   /** next: opens a second line and moves over to it once it is ready. Many hosts cut every line after five minutes; this way nobody blinks out of London when they do. */
   open(next = false) {
     if (!next) clearTimeout(this.again); if (!this.on || (next ? this.next || !this.ws : this.ws)) return; let ws; try { const u = new URL(ADDRESS, document.baseURI); u.protocol = u.protocol.replace('http', 'ws'); ws = new WebSocket(u); if (next) this.next = ws; else this.ws = ws; } catch { this.met(null); return; }
-    ws.binaryType = 'arraybuffer'; ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', key: this.key, name: this.ui.saved.name, coat: this.ui.saved.coat, with: this.with || undefined }));
-    ws.onmessage = e => { if (this.next === ws && typeof e.data === 'string') { const o = this.ws; this.ws = ws; this.next = null; for (const r of this.near.values()) r.old = true; setTimeout(() => { for (const r of this.near.values()) if (r.old) { this.forget(r.id); } }, 1500); o?.close(); } if (this.ws === ws) typeof e.data === 'string' ? this.hear(JSON.parse(e.data)) : new Uint8Array(e.data, 0, 1)[0] === VOICE ? this.voice.hear(e.data) : this.see(unpack(e.data)); };
+    ws.binaryType = 'arraybuffer'; ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', key: this.key, name: this.ui.saved.name, coat: this.ui.saved.coat, people: 1, with: this.with || undefined }));
+    ws.onmessage = e => { if (this.next === ws && typeof e.data === 'string') { const o = this.ws; this.ws = ws; this.next = null; for (const r of this.near.values()) r.old = true; setTimeout(() => { for (const r of this.near.values()) if (r.old) { this.forget(r.id); } }, 1500); o?.close(); } if (this.ws === ws) typeof e.data === 'string' ? this.hear(JSON.parse(e.data)) : this.take(e.data); };
     ws.onclose = e => { if (this.next === ws) { this.next = null; if (this.ws?.readyState > 1) { this.drop(); this.open(); } else this.turn = setTimeout(() => this.open(true), 10000); return; } if (this.ws !== ws || e.code === 4001 && this.next) return; this.drop(); this.met(null); if (e.code === 4001) { this.elsewhere = true; return; } this.full = e.code === 4002; this.again = setTimeout(() => this.open(), e.code === 4002 ? 60000 : Math.min(20000, 400 * 2 ** this.tries++) * (.7 + Math.random() * .6)); };
   }
+  take(b) { const k = new Uint8Array(b, 0, 1)[0]; if (k === VOICE) this.voice.hear(b); else if (k === PEOPLE) this.shared?.hear(unpackPeople(b)); else this.see(unpack(b)); }
+  send(m) { if (this.ws?.readyState === 1 && this.code && this.ws.bufferedAmount < 32768) this.ws.send(m); }
+  /** Seconds on the server's clock, the same for everybody; undefined until it is known. */
+  get time() { return this.clock === undefined ? undefined : (performance.now() - this.clock) / 1000; }
   drop() { clearTimeout(this.turn); this.ws = null; this.online = 0; this.code = ''; this.all = []; this.clock = undefined; for (const id of [...this.near.keys()]) this.forget(id); }
   forget(id) { const r = this.near.get(id); if (!r) return; r.tag?.remove(); if (r.fell) this.upright(r); this.near.delete(id); }
   /** Ride alone, or with the others again. */
@@ -54,7 +58,8 @@ export class Together {
     if (m.t === 'name') { const r = this.near.get(m.id); if (r) { r.name = nameOf(m.name); if (r.tag) r.tag.textContent = r.name; } }
     if (m.t === 'map') this.all = m.all.filter(q => q[0] !== this.id).map(([id, name, x, z, off]) => ({ id, name: nameOf(name), x, z, off: !!off }));
     if (m.t === 'part') this.forget(m.id);
-    if (m.t === 'bell') { const r = this.near.get(m.id), e = this.ear; if (r && !r.gone && e) { const dx = r.x - e.x, dz = r.z - e.z, d = Math.hypot(dx, dz); if (d < 120) this.sound.one('bell', .34 / (1 + d / 9), { send: .35, low: clamp(14000 - d * 110, 1500, 14000), pan: d < 1 ? 0 : clamp((dx * e.rx + dz * e.rz) / d, -1, 1) * .8 }); } }
+    if (m.t === 'fall') this.shared?.fall(m);
+    if (m.t === 'bell') { const r = this.near.get(m.id), e = this.ear; if (r && !r.gone) this.shared?.P.bell(r.x, r.z); if (r && !r.gone && e) { const dx = r.x - e.x, dz = r.z - e.z, d = Math.hypot(dx, dz); if (d < 120) this.sound.one('bell', .34 / (1 + d / 9), { send: .35, low: clamp(14000 - d * 110, 1500, 14000), pan: d < 1 ? 0 : clamp((dx * e.rx + dz * e.rz) / d, -1, 1) * .8 }); } }
   }
   see({ online, now, list }) {
     this.online = online; const lag = performance.now() - now; this.clock = this.clock === undefined || Math.abs(lag - this.clock) > 3000 ? lag : lag < this.clock ? lag : this.clock + (lag - this.clock) * .01; // the quickest message says best how the two clocks differ

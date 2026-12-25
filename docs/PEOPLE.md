@@ -88,3 +88,16 @@ export async function build(k, detail) { return { extra: await statue('suit_man'
 - **Walk.** The foot lands a little nearer to the body (`reachZ`), so the knee is nearly straight when it carries the weight.
 - **Tailoring.** The points of a shirt collar stand apart, a tie has a knot, a buttoned coat has a strip behind its edges (`underlap()`, carried as `m.extra`), a rucksack strap stays by the ribs. Long hair is painted with little contrast (`soft`), or it looks like ropes.
 - **Detail.** At most 10 people within 9 m have the finest mesh at high quality; whoever has it keeps it a little longer.
+
+## Shared between riders
+
+With a server (`world/`), riders near each other see the same people. `src/people/shared.js` does this; without a server it is never started, and everything above is unchanged.
+
+- **Each person is moved by one game**, that of the rider in whose street they first appeared. It tells the others five times a second where they are. There they are guests (`p.from` is the rider who moves them): `walk()` leaves them alone, and `guide()` puts them where they were 0.42 s ago.
+- **They change hands** when that rider gets too far away, goes silent for 3 s, or leaves: the nearest rider goes on with them. Whoever knocks somebody over takes them at once. `p.turn` counts the changes; if two games claim the same person, the higher count wins, then the lower rider's number.
+- **A fall is not sent as a film.** The message says who, where, and where the bike was. Every game works out the fall itself, from the same step, with the same shove, once the other rider is seen to get there. They land a little differently, often a metre or two apart, and walk to the same place once they are up.
+- A car that slides into somebody is not on the other riders' screens, so they see that person flung by nothing: `ghosts` gives them the same shove.
+- **Whoever has only just come** gives up the crowd they started with and takes the one that is there. Where two crowds meet, those far from every rider go, until there are as many as usual.
+- Nobody appears within 45 m of another rider. People look out for whichever rider is nearest.
+- The crossing lights keep the server's time (`main.js`), because people who cross must have the same green everywhere. Cars are not shared: somebody may wait for a car that only one rider sees.
+- A slow machine or a low crowd setting shows at most 90 people, the nearest first.

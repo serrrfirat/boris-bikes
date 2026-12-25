@@ -85,7 +85,7 @@ export class Falls {
       yaw = Math.PI - p.yaw,
       M = stand(p, x, z);
     this.ground(x, z);
-    const d = new Ragdoll(this.w, rig, clips, { seed: 1 + ((p.n * 7919 + this.n++ * 31) % 9973), pos: [x, p.y, z], yaw }),
+    const d = new Ragdoll(this.w, rig, clips, { seed: 1 + ((p.n * 7919 + (p.uid ? p.turn : this.n++) * 31) /* the same in every rider's game */ % 9973), pos: [x, p.y, z], yaw }),
       turn = [0, Math.sin(-p.yaw / 2), 0, Math.cos(p.yaw / 2)],
       half = [0, 1, 0, 0]; // half a turn: the game's rest pose looks the other way
     const g = rig.fix.map((f, i) => qmul(qmul(qmul(turn, toQ(bones, i * 12)), half), qconj(f))),
@@ -149,8 +149,8 @@ export class Falls {
     F.held.forEach((h, k) => out.set(times(A, times(F.m[holder(22 + k)], h)), (22 + k) * 12));
     return out;
   }
-  /** Moves everybody on. bike: { x, z, f: [x, z], v } or null; cars: { x, z, B: [x, z, dx, dz, half length, half width] }. */
-  update(dt, bike, cars = []) {
+  /** Moves everybody on. bike: { x, z, f: [x, z], v } or null; cars: { x, z, B: [x, z, dx, dz, half length, half width] }; others: more bikes, { id, x, z, f }, or cars, with half their length and width as hl and hw. */
+  update(dt, bike, cars = [], others = []) {
     this.thump = 0;
     if (!this.L.length) {
       if (this.floor) this.sweep();
@@ -162,6 +162,12 @@ export class Falls {
       seen.add('bike');
       this.mover('bike', [bike.x, bike.z, bike.f[0], bike.f[1], 0.86, 0.17], 0.12, 1.45);
     }
+    for (const o of others)
+      if (near(o.x, o.z, 8)) {
+        const k = 'rider ' + o.id;
+        seen.add(k);
+        this.mover(k, [o.x, o.z, o.f[0], o.f[1], o.hl || 0.86, o.hw || 0.17], o.hl ? 0.22 : 0.12, 1.45, 0, (o.hl ? 20 : 12) * Math.min(dt, STEPS * DT)); // they ride on while this game stutters: without a limit the next push would be that of a train
+      }
     for (const v of cars)
       if (v.B && near(v.x, v.z, 14)) {
         seen.add(v);
@@ -196,7 +202,7 @@ export class Falls {
         if (d.mode === 'getup' && d.gu !== F.gu) (F.gu = d.gu).base *= 1.8;
       }
       d.read();
-      for (const e of d.events) if (e.v > 1.6 && e.part <= I.head && e.other.fixed) this.thump = Math.max(this.thump, e.v);
+      for (const e of d.events) if (e.v > 1.6 && e.part <= I.head && e.other.fixed) this.thump = Math.max(this.thump, F.p.felled && bike ? e.v / (1 + Math.hypot(F.p.x - bike.x, F.p.z - bike.z) / 6) : e.v); // softer from afar if another rider did it
       d.events.length = 0;
       const c = up ? d.animRoot.p : d.b[0].p;
       F.p.x = c[0] + this.o[0];
@@ -237,8 +243,8 @@ export class Falls {
     this.L.splice(i, 1);
     F.d.dispose();
   }
-  /** Something that moves by itself and pushes people: a box with its bottom at y0 and its top at y1; with a hood, its two ends are only that high, so that people go over them. */
-  mover(k, [x, z, dx, dz, h, w], y0, y1, hood) {
+  /** Something that moves by itself and pushes people: a box with its bottom at y0 and its top at y1; with a hood, its two ends are only that high, so that people go over them; most: how far it may go at once. */
+  mover(k, [x, z, dx, dz, h, w], y0, y1, hood, most = 0) {
     const to = [x - this.o[0], (y0 + y1) / 2, z - this.o[1]],
       q = qyaw(Math.atan2(dx, dz));
     const mid = (y0 + y1) / 2,
@@ -250,7 +256,8 @@ export class Falls {
       m = null;
     } // it was put somewhere else
     if (!m) this.movers.set(k, (m = { b: this.w.add({ shape, pos: to, q, motion: 'kinematic', layer: 1, friction: 0.4 }), a: to, z: to, q }));
-    m.z = to;
+    const far = most && len(sub(to, m.a));
+    m.z = far > most ? add(m.a, mul(sub(to, m.a), most / far)) : to;
     m.q = q;
   }
   /** Sees to it that there is ground, and whatever stands on it, round this place. */
