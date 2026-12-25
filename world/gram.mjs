@@ -8,7 +8,7 @@
 //   GET  /p/ID                   a page of its own, for links from elsewhere: X shows its picture as a card
 // x-rider is a secret of the rider's browser. Only its hash is stored.
 import { createHash, timingSafeEqual } from 'node:crypto'; import { sql } from './db.mjs'; import { tidy } from './wire.mjs'; import { CAPTIONS } from './captions.mjs';
-const PAGE = 12, MOST = +process.env.GRAM_MOST || 1000 /* photos kept; the oldest go first */, HEAVY = 900e3, WIDE = 1400, HIDE = 3, KEEPER = process.env.GRAM_KEEPER || '', TEN = 600e3;
+const PAGE = 12, MOST = +(process.env.GRAM_MOST || 1000) /* photos kept; the oldest go first */, HEAVY = 900e3, WIDE = 1400, HIDE = 3, KEEPER = process.env.GRAM_KEEPER || '', TEN = 600e3;
 const hash = s => createHash('sha256').update(s).digest(), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 /** Width and height, or null if this is not a whole, ordinary JPEG. */
@@ -40,7 +40,7 @@ function postgres() {
     remove: async (id, who) => { await ready(); return (await sql`delete from photos where id = ${id} ${who === null ? sql`` : sql`and who = ${who}`} returning id`).length > 0; },
   };
 }
-const store = process.env.GRAM === 'memory' ? memory() : sql ? postgres() : null;
+const store = (process.env.GRAM || '') === 'memory' ? memory() : sql ? postgres() : null;
 
 // ---- so that nobody floods it. Kept in memory, and forgotten after ten minutes
 const used = new Map(); setInterval(() => { const t = Date.now() - TEN; for (const [k, L] of used) { while (L[0] < t) L.shift(); if (!L.length) used.delete(k); } }, 60e3).unref();
