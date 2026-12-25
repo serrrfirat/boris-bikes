@@ -4,7 +4,7 @@
 
 ## In her hand
 
-Through her own eyes, her right hand comes off the bars and holds the phone up. The case, thumb and fingers are drawn in the world (`src/phone/held.js`); the page draws only the lit glass, so it stays sharp and can be pressed. Every frame `follow()` reads where the page has its phone and puts the hand behind it, so to move or resize the phone, change only `.phone.held` in `style.css`. How it lies in the hand is in `src/hero/grasp.js`. The arm is cut from the film version of her by `tools/hero/hold-bake.mjs` (`hero-hold.json`); run that again after a new bake of her.
+Through her own eyes, her right hand comes off the bars and holds the phone up. The case, thumb and fingers are drawn in the world (`src/phone/held.js`); the page draws only the lit glass, so it stays sharp and can be pressed. Every frame `follow()` reads where the page has its phone and puts the hand behind it, so to move or resize the phone, change only `.phone.held` in `style.css`. How it lies in the hand is in `src/hero/grasp.js`. Her fingertips lie over the glass: the page is above the world and would hide them, so `uncover()` cuts the lit glass away there with a mask. The arm is cut from the film version of her by `tools/hero/hold-bake.mjs` (`hero-hold.json`); run that again after a new bake of her.
 
 From outside she holds the same phone and looks at it (`texting()` in `src/hero/acts.js`), and the page shows its own phone beside her. Other riders do not see it.
 
@@ -32,3 +32,5 @@ Share to X opens X's own page for a new post, with the caption and a link to the
 ## Test it
 
 `node tools/test.mjs orders` rides orders in traffic. `node tools/phone.mjs` presses the buttons, and takes pictures if given a folder. `node world/test.mjs Borisgram` checks the server, with `DATABASE_URL` set to an empty test database if you have one.
+
+Pictures taken with `DRY=1` or by `tools/phone.mjs` lack the soft light of the sky, so skin looks dark, cracked and orange in them. Do not judge looks by those.
