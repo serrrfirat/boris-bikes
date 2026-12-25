@@ -1,7 +1,7 @@
 // What the hero does. A pose is a small list of aims (hips, chest, head, wrists, soles, face) in one frame; solve() bends the skeleton to meet them.
 // Every action is a plain function of time, so a film can run it at any speed, stop on a frame, or go backwards.
 import * as THREE from 'three';
-import { REST, SIDE, wrap, mixGrip, turn, RELAX, FLAT, FIST } from './body.js'; import { INDEX } from './rig.js';
+import { REST, SIDE, wrap, mixGrip, turn, RELAX, FLAT, FIST } from './body.js'; import { INDEX } from './rig.js'; import { GRASP, clasp } from './grasp.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), E = (x, y = 0, z = 0) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z, 'YXZ')), clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, S = (a, b, t) => { t = clamp((t - a) / (b - a), 0, 1); return t * t * t * (t * (t * 6 - 15) + 10); }, bell = (a, b, c, d, t) => S(a, b, t) * (1 - S(c, d, t)), hsh = (a, b = 0) => { let h = (a * 374761393 + b * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const R = n => REST[INDEX[n]], TAU = Math.PI * 2;
 // ---------- the bike, as built in src/models/boris_bike.js
@@ -48,6 +48,9 @@ export function ride(s) {
 /** The riding pose as she sees it herself. The game's eye sits over the saddle, not out over the bars, so her body keeps back under it: looking down she finds her coat, her knees going round and her shoes. foot: 0..1, stopped with the left one down */
 export const OWN = { y: -.07, z: .17, lean: .14, sink: .22 };
 export function own(P, s, foot) { P.hip.y += OWN.y; P.hip.z += OWN.z + (s.stand || 0) * .1; P.hips = E(-.08, 0, 0); P.chest = E(OWN.lean - (s.brake || 0) * .03, -(s.steer || 0) * .2, 0); for (const k of ['handL', 'handR']) P[k] = { ...P[k], q: null }; for (const m of ['L', 'R']) P['foot' + m].pole.x *= 1.6; if (foot > .001) { P.hip.x -= .03 * foot; P.hip.y -= .04 * foot; P.hip.z += .05 * foot; P.footL = mixAim(P.footL, { ...sole('L', -.25, Math.sin(foot * Math.PI) * .05, .06, .12, .05 * (1 - foot)), pole: V(-.3, 0, -1) }, foot); } return P; }
+/** One hand off the bars, holding up her phone, and her eyes on it. k: 0..1 */
+export function texting(P, k) { if (k <= 0) return P; const u = S(0, 1, k), q = E(-.55, .1, 0), at = P.hip.clone().add(V(.12, .47, -.40)), w = CLASP ??= clasp(); P.handR = mixAim(P.handR, { p: w.p.clone().applyQuaternion(q).add(at), q: q.clone().multiply(w.q), pole: V(.7, -1, .25), grip: GRASP.grip, lift: 0 }, u); return lookTo(P, at, u * .85); }
+let CLASP = null;
 function waving(t, hip, k) { const w = Math.sin(t * 10.5) * k; return { p: V(hip.x + .37 + w * .06, hip.y + .56 + Math.abs(w) * -.01, hip.z - .24), q: turn(SIDE.R.d, SIDE.R.n, V(.1 + w * .4, 1, -.04), V(.12, .02, -1)), pole: V(.6, -1, .15), grip: FLAT, lift: .05 }; }
 // ---------- on foot. path(t) -> [x, z, yaw]; T is the time of one step. Each sole is set down once and stays put until it is lifted.
 export function walk(t, path, T = .52, o = {}) {

@@ -2,6 +2,12 @@
 
 `F`, or the Phone button, takes it out while the ride goes on. The number keys press what is on its screen. `src/phone/phone.js` draws it: each app is a function that writes its screen, and `tick()` changes the numbers on it in place.
 
+## In her hand
+
+Through her own eyes, her right hand comes off the bars and holds the phone up. The case, thumb and fingers are drawn in the world (`src/phone/held.js`); the page draws only the lit glass, so it stays sharp and can be pressed. Every frame `follow()` reads where the page has its phone and puts the hand behind it, so to move or resize the phone, change only `.phone.held` in `style.css`. How it lies in the hand is in `src/hero/grasp.js`. The arm is cut from the film version of her by `tools/hero/hold-bake.mjs` (`hero-hold.json`); run that again after a new bake of her.
+
+From outside she holds the same phone and looks at it (`texting()` in `src/hero/acts.js`), and the page shows its own phone beside her. Other riders do not see it.
+
 ## Scoff, the orders app
 
 `src/phone/orders.js`; kitchens, dishes and customers are in `menu.js`, with their pictures (emoji, so there is nothing to load). All of them are made up, the streets are real. The screens follow what delivery apps look like, without anybody's name or logo. `chart()` draws the map of the way there.
