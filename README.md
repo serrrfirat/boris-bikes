@@ -4,6 +4,7 @@ A 3D cycling game set in central London, in the browser. Take a hire bike from o
 
 - Real streets, buildings, trees, docks and plaques, with modelled landmarks
 - Deliveries, a photo album of London symbols, golden bells and a tour of startup offices
+- A phone with a delivery app, a camera, and Borisgram to post the photos on
 - Other people riding the same streets, if you run the shared London
 - Morning, noon, golden hour and night, dry or in the rain
 - Pedal for real with a smart trainer, smart bike or power meter, see your heart rate, steer with Zwift Play and keep the ride as a .fit file: see [docs/DEVICES.md](docs/DEVICES.md)
@@ -25,7 +26,7 @@ To let people see each other ride, use the `Dockerfile` instead: it serves the s
 
 The build zips the map, the models and the code itself, and the page opens them (`tools/zip.mjs`, `src/net.js`), because not every host zips files on the way out. After adding something that loads at the start, run `node tools/first.mjs` with the dev server going: it refreshes the list of files that are asked for early. `SITE=dist node tools/test.mjs keys` tests the built copy.
 
-`W` pedals, `Shift` sprints, `A` and `D` steer, `S` brakes, `M` opens the map. The rest is under Keys in the menu.
+`W` pedals, `Shift` sprints, `A` and `D` steer, `S` brakes, `M` opens the map, `F` takes out the phone. The rest is under Keys in the menu.
 
 ## Test it
 
@@ -38,7 +39,7 @@ node tools/test.mjs report
 
 `npm run build && node tools/smoke.mjs` only checks that the built game starts. It needs no graphics card, and runs on every pull request with the counter's tests (`.github/workflows/ci.yml`).
 
-Suites: docks, sights, startups, starts, jobs, bells, plaques, photos, models, traffic, keys, buttons, panels, touch, saves, speed, lanes, falls, devices, spill, crashes. Large suites can be split in parts, such as `jobs 3/15`. Results are in [docs/TEST-REPORT.md](docs/TEST-REPORT.md). Known fault: buildings stick out in 96 narrow lanes.
+Suites: docks, sights, startups, starts, jobs, orders, bells, plaques, photos, models, traffic, keys, buttons, panels, touch, saves, speed, lanes, falls, devices, spill, crashes. Large suites can be split in parts, such as `jobs 3/15`. Results are in [docs/TEST-REPORT.md](docs/TEST-REPORT.md). Known fault: buildings stick out in 96 narrow lanes.
 
 ## Find your way around
 

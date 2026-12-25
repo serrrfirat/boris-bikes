@@ -1,0 +1,2 @@
+// What can be written under a photo. A list to choose from, not a box to type in, so that nobody has to watch what strangers write. Only add at the end: photos are stored with the number.
+export const CAPTIONS = ['Living my best bike lane', 'He came out of nowhere', 'Employee of the month', 'I can see my dock from here', 'No scones were harmed', 'Rosie was here', 'Told you I could make that gap', 'Five stars, would crash again', 'London, but make it fashion', 'Mind the gap'];

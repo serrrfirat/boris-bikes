@@ -7,7 +7,7 @@ import { Voice } from './voice.js';
 
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname), ASK = new URLSearchParams(location.search);
 /** Where the server is: set when building (WORLD_URL), or ?world=ws://localhost:8080/world while developing. */
-const ADDRESS = self.WORLD || (LOCAL && ASK.get('world')) || '';
+export const ADDRESS = self.WORLD || (LOCAL && ASK.get('world')) || '';
 const EVERY = .1, BEHIND = 220; // sends ten times a second; shows the others this many ms ago, so that there is always a next place to glide to
 const TAG = 80, CAPSULE = 1.85;
 const RAM = 4, TOUCH = 1; // m/s: how fast two riders must close for one to come off, and how fast if the one who rams is it

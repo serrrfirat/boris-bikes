@@ -1,11 +1,13 @@
-// The shared London: every rider sends where they are, and the server passes it on to the riders nearby. Nothing is stored: when somebody leaves, all that is known about them is gone.
+// The shared London: every rider sends where they are, and the server passes it on to the riders nearby. Nothing about a ride is stored: when somebody leaves, all that is known about them is gone. Only photos that riders post are kept (gram.mjs).
 //   GET /world    the WebSocket (see README.md for the messages)
 //   GET /healthz  answers "ok"
+//   /gram, /p      Borisgram, the photos (gram.mjs)
 //   GET /...      the built game, if SITE names its folder
 import http from 'node:http'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { createReadStream } from 'node:fs'; import { stat } from 'node:fs/promises'; import { pipeline } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import { SIZE, HEAD, EACH, head, read, tidy, VOICE, PEOPLE, isPeople, MOST_PEOPLE, TOP, LINE, LOOK, FALL, goodFall, SAFE, IT, PLAYS } from './wire.mjs';
 import { knock, spare, Tag, ARRIVE } from './tag.mjs';
+import { gram, shut } from './gram.mjs';
 
 const { PORT = 8080 } = process.env, MOST = +process.env.MAX_RIDERS || 300, SITE = process.env.SITE ? path.resolve(process.env.SITE) : '';
 const FROM = (process.env.ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean); // empty: only pages from this same address
@@ -114,7 +116,7 @@ async function file(q, r, url) {
   if (q.headers['if-none-match'] === tag) { r.writeHead(304, h); return r.end(); } r.writeHead(200, { ...h, 'content-length': s.size }); if (q.method === 'HEAD') return r.end(); pipeline(createReadStream(f), r, () => {}); // unlike pipe(), this also closes the file when somebody leaves halfway
 }
 export const server = http.createServer((q, r) => {
-  const url = q.url.split('?')[0]; if (q.method !== 'GET' && q.method !== 'HEAD') { r.writeHead(405, { allow: 'GET, HEAD' }); return r.end(); }
+  const url = q.url.split('?')[0]; if (/^\/(gram|p)(\/|$)/.test(url)) return gram(q, r, ours).then(done => { if (!done) { r.writeHead(404); r.end(); } }).catch(() => r.destroy()); if (q.method !== 'GET' && q.method !== 'HEAD') { r.writeHead(405, { allow: 'GET, HEAD' }); return r.end(); }
   if (url === '/healthz') { r.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); return r.end('ok'); }
   if (SITE) return file(q, r, url).catch(() => r.destroy()); r.writeHead(404); r.end();
 });
@@ -133,4 +135,4 @@ server.on('upgrade', (q, s, h) => {
 });
 setInterval(tick, TICK); setInterval(() => tag.tick(active, Date.now()), 500); setInterval(() => { const now = Date.now(); for (const r of riders) if (r.code && now - (r.seen || r.since) > IDLE) r.ws.close(4003, 'nobody riding'); }, 1000); setInterval(() => { for (const r of riders) { if (!r.alive) { r.ws.terminate(); continue; } r.alive = false; r.ws.ping(); } }, 25000); // also keeps the line open through whatever stands in between
 server.listen(+PORT, () => console.log(`London is open on ${PORT}, for ${MOST} riders${SITE ? ', with the game from ' + SITE : ''}`));
-process.on('SIGTERM', () => { for (const r of riders) r.ws.close(1001, 'back in a moment'); setTimeout(() => process.exit(0), 500); });
+process.on('SIGTERM', () => { for (const r of riders) r.ws.close(1001, 'back in a moment'); setTimeout(() => shut()?.catch(() => {}), 100); setTimeout(() => process.exit(0), 500); });

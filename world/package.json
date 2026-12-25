@@ -12,6 +12,7 @@
     "test": "node test.mjs"
   },
   "dependencies": {
+    "postgres": "^4.3.0",
     "ws": "^8.18.0"
   }
 }

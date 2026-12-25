@@ -17,6 +17,7 @@ Everything is made in code. There are no downloads, so there is nothing to credi
 | `src/hero/wet.js` | rain drops (GLSL), the tile of scratches, the tile of pores and threads |
 | `tools/hero/grip.mjs`, `grip-bake.mjs` | the hand on the grip, sculpted -> `hero-grip.*` (45 s) |
 | `tools/hero/sleeve-bake.mjs` | cloth settled on an arm, in two poses -> `hero-sleeve.*` (1 to 2 min; `--keep` only paints again) |
+| `tools/hero/hold-bake.mjs` | her right arm out of `hero-film.json`, to hold the phone -> `hero-hold.json` (1 s) |
 | `tools/hero/strands.mjs` | the picture of strands -> `hero-hair.webp` |
 | `tools/hero/*.mjs` | the sculpt (distance functions), its colours and weights; `hairhull.mjs` is the bed of the hair with its ten long clumps, `curls.mjs` the locks and lashes on it and the room her coat takes up |
 | `tools/hero-bake.mjs` | sculpt to `public/data/hero-*` (`--half` for a quick half size pass) |
