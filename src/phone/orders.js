@@ -12,7 +12,7 @@ export const money = v => '£' + v.toFixed(2);
 export class Orders {
   constructor(game) {
     this.game = game; this.S = game.ui.saved; const old = this.S.orders; this.S.orders = Object.assign({ on: false, done: 0, earned: 0, tips: 0, stars: [], best: 0 }, old); this.offers = []; this.cur = null; this.last = null; this.wait = 0; this.nag = 20; this.n = 0;
-    this.kitchens = KITCHENS.map(([name, lat, lon, dishes]) => { const [x, z] = project(lat, lon), g = game.streets.nearest(x, z, 150, 6); return g && { name, dishes, x: g.x, z: g.z, street: this.street(g.e) }; }).filter(Boolean);
+    this.kitchens = KITCHENS.map(([name, lat, lon, dishes, pics, tone]) => { const [x, z] = project(lat, lon), g = game.streets.nearest(x, z, 150, 6); return g && { name, dishes, pics, tone, x: g.x, z: g.z, street: this.street(g.e) }; }).filter(Boolean);
   }
   get log() { return this.S.orders; }
   /** The mean of the last twenty, as customers see it. */
@@ -29,7 +29,7 @@ export class Orders {
   offer() {
     const p = this.game.bike.pos, taken = new Set(this.offers.map(o => o.from.name)), who = new Set(this.offers.map(o => o.who[0])), L = this.kitchens.filter(k => !taken.has(k.name)).map(k => ({ k, d: Math.hypot(k.x - p.x, k.z - p.z) })).sort((a, b) => a.d - b.d).slice(0, 5); if (!L.length) return null;
     const { k, d } = pick(L), to = this.door(k), r = to && this.game.path(k.x, k.z, to.x, to.z); if (!r || r.len > 2400) return null;
-    const S = this.S, rain = !!+S.rain, late = S.time === 'night', fare = pence((2.4 + r.len * .0022) * (rain ? 1.25 : 1) + (late ? 1 : 0)), o = { id: ++this.n, from: k, to, dish: pick(k.dishes), who: pick(HUNGRY.filter(h => !who.has(h[0]))), fare, tip: pence(1 + fare * .5), len: r.len, away: d * 1.3, left: LASTS, why: rain ? 'Rain bonus' : late ? 'Night rate' : '' }; this.offers.push(o); return o;
+    const S = this.S, dish = pick(k.dishes), rain = !!+S.rain, late = S.time === 'night', fare = pence((2.4 + r.len * .0022) * (rain ? 1.25 : 1) + (late ? 1 : 0)), o = { id: ++this.n, from: k, to, dish, pic: k.pics[k.dishes.indexOf(dish)], who: pick(HUNGRY.filter(h => !who.has(h[0]))), fare, tip: pence(1 + fare * .5), len: r.len, away: d * 1.3, left: LASTS, why: rain ? 'Rain bonus' : late ? 'Night rate' : '' }; this.offers.push(o); return o;
   }
   take(id) {
     const o = this.offers.find(q => q.id === id); if (!o || this.cur) return false; this.game.stop(); this.offers = []; this.cur = { ...o, stage: 'collect', t: 0, whole: 1, par: Math.round(o.len / 8.2 + 12) }; this.head(o.from.name, o.from.x, o.from.z); return true;
@@ -59,7 +59,7 @@ export class Orders {
   }
   deliver() {
     const C = this.cur, G = this.game, L = this.log, h = this.heat, w = C.whole, q = Math.min(h, w) * .7 + (h + w) * .15, stars = clamp(Math.round(1 + 4.3 * q), 1, 5), tip = stars < 3 ? 0 : pence(C.tip * h * w), pay = C.fare + tip, words = C.who[stars > 3 ? 2 : 3];
-    L.done++; L.earned = +(L.earned + pay).toFixed(2); L.tips = +(L.tips + tip).toFixed(2); L.best = Math.max(L.best, pay); L.stars.push(stars); if (L.stars.length > 20) L.stars.shift(); this.last = { stars, tip, fare: C.fare, pay, words, who: C.who[0], dish: C.dish, t: C.t, whole: w, warm: this.warm() }; G.stop(); this.wait = 3; this.nag = 25; G.ui.save(); G.sound.found(); G.unlocks(); this.paid?.(this.last);
+    L.done++; L.earned = +(L.earned + pay).toFixed(2); L.tips = +(L.tips + tip).toFixed(2); L.best = Math.max(L.best, pay); L.stars.push(stars); if (L.stars.length > 20) L.stars.shift(); this.last = { stars, tip, fare: C.fare, pay, words, who: C.who[0], dish: C.dish, pic: C.pic, tone: C.from.tone, t: C.t, whole: w, warm: this.warm() }; G.stop(); this.wait = 3; this.nag = 25; G.ui.save(); G.sound.found(); G.unlocks(); this.paid?.(this.last);
     return { title: `${'★'.repeat(stars)}${'☆'.repeat(5 - stars)}  ${money(pay)}`, text: `${this.last.who}: “${words}”`, note: tip ? `${money(C.fare)} and a ${money(tip)} tip` : 'No tip this time' };
   }
   /** A paper bag for the front tray, folded over at the top. */

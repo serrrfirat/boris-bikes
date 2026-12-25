@@ -4,7 +4,7 @@
 
 ## Scoff, the orders app
 
-`src/phone/orders.js`; kitchens, dishes and customers are in `menu.js`. All of them are made up, the streets are real.
+`src/phone/orders.js`; kitchens, dishes and customers are in `menu.js`, with their pictures (emoji, so there is nothing to load). All of them are made up, the streets are real. The screens follow what delivery apps look like, without anybody's name or logo. `chart()` draws the map of the way there.
 
 1. Online, there are up to three orders from kitchens nearby, each for 75 seconds.
 2. An accepted order becomes the game's job (`game.job.order`), so the beam, the route and the signpost work as for the errands. Stop within 11 m of the kitchen, slower than 3 m/s, to collect it. She must be on the bike.
@@ -15,7 +15,7 @@ Earnings, tips and the last twenty ratings are in `ui.saved.orders`. Ten deliver
 
 ## The camera
 
-The game's photo mode, held up as a phone. What is inside the frame is kept in this browser (`roll.js`, IndexedDB, the newest 60), and the album works as before. A selfie (`V`) puts the camera at the end of Rosie's arm: `selfieCam()` in `src/main.js`, `selfie()` in `src/hero/acts.js`. `C` changes the pose.
+The game's photo mode, held up as a phone. What is inside the frame is kept in this browser (`roll.js`, IndexedDB, the newest 60), and the album works as before.
 
 ## Borisgram and X
 

@@ -4,7 +4,7 @@ A 3D cycling game set in central London, in the browser. Take a hire bike from o
 
 - Real streets, buildings, trees, docks and plaques, with modelled landmarks
 - Deliveries, a photo album of London symbols, golden bells and a tour of startup offices
-- A phone with a delivery app, a camera for photos and selfies, and Borisgram to post them on
+- A phone with a delivery app, a camera, and Borisgram to post the photos on
 - Other people riding the same streets, if you run the shared London
 - Morning, noon, golden hour and night, dry or in the rain
 

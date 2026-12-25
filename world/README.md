@@ -49,7 +49,7 @@ While developing: `ORIGINS=http://localhost:5199 node world/server.mjs`, `npm ru
 
 `node tools/ram.mjs` in the main folder plays the real game against a pretend rider: ramming, being rammed, tag, and "Leave me be". With a folder as its argument it also takes pictures, which without a graphics card is so slow that the round may run out in between.
 
-`node tools/phone.mjs` in the main folder presses its way through the phone in the real game: an order, photos, a selfie, Borisgram and sharing. Add `touch` for a phone's screen.
+`node tools/phone.mjs` in the main folder presses its way through the phone in the real game: an order, photos, Borisgram and sharing. Add `touch` for a phone's screen.
 
 `node tools/shared.mjs` in the main folder opens the real game twice and checks that both riders see the same people and the same falls. It needs a game built with `WORLD_URL=/world`, and Chrome.
 
