@@ -35,6 +35,8 @@ While she is off it, `bike.pos` is where she is, so that traffic, people, the ma
 
 `src/jar.js` makes a crash heavier: the world all but stops for up to 0.13 s and the picture is jolted. It only wraps the drawing, so the camera itself never drifts. People who asked their computer for less movement get no jolt.
 
+Another rider can throw her off too (`world/README.md`). On the screen of whoever did it the other falls at once, before their own news arrives (`Together.ram`).
+
 Other riders get her place, her launch and the bike's place in the same 16 bytes as ever (`world/wire.mjs`). Their own computer works out the tumble, so it looks a little different to each, and she then gets up where she says she is. To them she looks like one of the people on foot, and not yet like Rosie.
 
 ## Keep in mind
