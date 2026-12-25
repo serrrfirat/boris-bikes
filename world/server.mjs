@@ -4,7 +4,8 @@
 //   GET /...      the built game, if SITE names its folder
 import http from 'node:http'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { createReadStream } from 'node:fs'; import { stat } from 'node:fs/promises';
 import { WebSocketServer } from 'ws';
-import { SIZE, HEAD, EACH, head, read, tidy, VOICE, PEOPLE, isPeople, MOST_PEOPLE, TOP, LINE, LOOK, FALL } from './wire.mjs';
+import { SIZE, HEAD, EACH, head, read, tidy, VOICE, PEOPLE, isPeople, MOST_PEOPLE, TOP, LINE, LOOK, FALL, SAFE, IT, PLAYS } from './wire.mjs';
+import { knock, spare, Tag, ARRIVE } from './tag.mjs';
 
 const { PORT = 8080 } = process.env, MOST = +process.env.MAX_RIDERS || 300, SITE = process.env.SITE ? path.resolve(process.env.SITE) : '';
 const FROM = (process.env.ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean); // empty: only pages from this same address
@@ -18,6 +19,9 @@ const riders = new Set(), byCode = new Map(); let next = 1, active = [];
 /** The word in an invitation link. It comes from a secret that only the rider's own page knows, so it stays the same if the line drops, and nobody else can take it over. */
 const codeOf = key => createHash('sha256').update('rider ' + key).digest('base64url').replace(/[-_]/g, '').slice(0, 10);
 const say = (r, m) => { if (r.ws.readyState === 1) r.ws.send(JSON.stringify(m)); };
+const tag = new Tag(say);
+/** What the server itself knows about a rider and puts into the first byte of their place. */
+const marks = (r, now) => (r.calm || now < r.safe ? SAFE : 0) | (r.round?.it === r ? IT : 0) | (r.round ? PLAYS : 0);
 const apart = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const place = q => ({ x: +q.x.toFixed(1), z: +q.z.toFixed(1), yaw: +q.yaw.toFixed(2) });
 
@@ -37,9 +41,10 @@ function map(now) { if (now - drawn >= 1000) { drawn = now; sheet = JSON.stringi
 function hello(r, m) {
   if (r.code || typeof m.key !== 'string' || !/^[\w-]{16,64}$/.test(m.key)) return r.ws.close(1008, 'bad hello');
   const code = codeOf(m.key), old = byCode.get(code); if (!old && byCode.size >= MOST) return r.ws.close(4002, 'London is full'); r.code = code; r.people = !!m.people; r.name = nameIn(m.name); r.coat = Number.isInteger(m.coat) && m.coat >= 0 && m.coat < COATS ? m.coat : 0;
-  if (old) { for (const k of ['id', 'at', 'raw', 'seen', 'rang', 'ears']) r[k] = old[k]; for (const o of riders) if (o.met.delete(old)) { o.met.add(r); if (old.name !== r.name) say(o, { t: 'name', id: r.id, name: r.name }); } leave(old); old.ws.close(4001, 'riding elsewhere'); } byCode.set(code, r); // the same rider on a new line: the others notice nothing
+  r.safe = Date.now() + ARRIVE;
+  if (old) { for (const k of ['id', 'at', 'raw', 'seen', 'rang', 'ears', 'calm', 'safe', 'rest', 'struck', 'hitBy', 'hitAt']) r[k] = old[k]; for (const o of riders) if (o.met.delete(old)) { o.met.add(r); if (old.name !== r.name) say(o, { t: 'name', id: r.id, name: r.name }); } leave(old); old.ws.close(4001, 'riding elsewhere'); } byCode.set(code, r); // the same rider on a new line: the others notice nothing
   const friend = typeof m.with === 'string' && m.with ? byCode.get(m.with) : undefined, there = friend && friend !== r && friend.at;
-  say(r, { t: 'welcome', id: r.id, code: r.code, online: active.length, at: there ? place(there) : company(), friend: m.with ? !!there : undefined });
+  say(r, { t: 'welcome', id: r.id, code: r.code, online: active.length, at: there ? place(there) : company(), friend: m.with ? !!there : undefined }); if (old) tag.swap(old, r);
 }
 
 /** Passes a voice on to those close by who want to hear any. Nothing of it is kept. */
@@ -70,7 +75,8 @@ function heard(r, data, binary) {
     if (data[0] === VOICE) return speak(r, data, now); if (data[0] === PEOPLE && r.code) return crowd(r, data, now);
     if (!r.code || data.length !== SIZE) return r.ws.close(1008, 'bad place'); const q = read(new DataView(data.buffer, data.byteOffset, SIZE), 0);
     if (!(Math.abs(q.x) < REACH && Math.abs(q.z) < REACH)) return r.ws.close(1008, 'bad place'); // NaN fails this too
-    r.at = q; r.raw = Buffer.from(data); r.seen = now; return;
+    spare(r, q, now); r.at = q; r.raw = Buffer.from(data); r.raw[0] &= 7; // the rest of that byte is the server's to fill in
+    r.seen = now; return;
   }
   if (data.length > 512) return r.ws.close(1008, 'bad message'); let m; try { m = JSON.parse(data.toString()); } catch { return r.ws.close(1008, 'bad message'); }
   if (m?.t === 'hello') return hello(r, m);
@@ -79,6 +85,8 @@ function heard(r, data, binary) {
   if (m.t === 'map' && now - (r.asked || 0) > 900 && r.ws.bufferedAmount < 32768) { r.asked = now; r.ws.send(map(now)); }
   if (m.t === 'name' && now - (r.named || 0) > 250) { r.named = now; r.name = nameIn(m.name); for (const o of riders) if (o.met.has(r)) say(o, { t: 'name', id: r.id, name: r.name }); }
   if (m.t === 'fall') fall(r, m, now);
+  if (m.t === 'calm') r.calm = !!m.on;
+  if (m.t === 'knock' && r.at && knock(r, m, now, say)) for (const o of r.met) if (o.id === m.id) tag.knocked(r, o, now);
   if (m.t === 'bell' && r.at && now - (r.rang || 0) > 250) { r.rang = now; for (const o of active) if (o !== r && o.met.has(r)) say(o, { t: 'bell', id: r.id }); }
 }
 
@@ -92,7 +100,7 @@ function tick() {
     if (L.length > CROWD) { L.sort((a, b) => a[0] - b[0]); L.length = CROWD; }
     const met = new Set(L.map(q => q[1])); for (const o of met) if (!r.met.has(o)) say(r, { t: 'meet', id: o.id, name: o.name, coat: o.coat }); for (const o of r.met) if (!met.has(o)) say(r, { t: 'part', id: o.id }); r.met = met;
     if (!met.size && now - r.told < 2000) continue; r.told = now;
-    const b = Buffer.alloc(HEAD + met.size * EACH), d = new DataView(b.buffer, b.byteOffset, b.length); head(d, met.size, active.length, now); let o = HEAD; for (const q of met) { d.setUint32(o, q.id, true); q.raw.copy(b, o + 4); o += EACH; } r.ws.send(b);
+    const b = Buffer.alloc(HEAD + met.size * EACH), d = new DataView(b.buffer, b.byteOffset, b.length); head(d, met.size, active.length, now, marks(r, now)); let o = HEAD; for (const q of met) { d.setUint32(o, q.id, true); q.raw.copy(b, o + 4); b[o + 4] |= marks(q, now); o += EACH; } r.ws.send(b);
   }
 }
 
@@ -117,10 +125,10 @@ server.on('upgrade', (q, s, h) => {
   s.on('error', () => {}); if (q.url.split('?')[0] !== '/world' || !ours(q)) return s.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
   wss.handleUpgrade(q, s, h, ws => {
     if (riders.size >= MOST + 5) return ws.close(4002, 'London is full');
-    const r = { ws, id: next++, code: '', name: 0, coat: 0, at: null, raw: null, seen: 0, met: new Set(), told: 0, ears: false, voices: new Map(), room: 60, last: Date.now(), alive: true }; riders.add(r);
+    const r = { ws, id: next++, code: '', name: 0, coat: 0, at: null, raw: null, seen: 0, met: new Set(), told: 0, ears: false, voices: new Map(), calm: false, safe: 0, round: null, room: 60, last: Date.now(), alive: true }; riders.add(r);
     ws.on('message', (d, b) => { if (!r.gone) heard(r, d, b); }); ws.on('pong', () => { r.alive = true; }); ws.on('close', () => leave(r)); ws.on('error', () => {}); setTimeout(() => { if (!r.code) ws.close(1008, 'no hello'); }, 10000).unref();
   });
 });
-setInterval(tick, TICK); setInterval(() => { for (const r of riders) { if (!r.alive) { r.ws.terminate(); continue; } r.alive = false; r.ws.ping(); } }, 25000); // also keeps the line open through whatever stands in between
+setInterval(tick, TICK); setInterval(() => tag.tick(active, Date.now()), 500); setInterval(() => { for (const r of riders) { if (!r.alive) { r.ws.terminate(); continue; } r.alive = false; r.ws.ping(); } }, 25000); // also keeps the line open through whatever stands in between
 server.listen(+PORT, () => console.log(`London is open on ${PORT}, for ${MOST} riders${SITE ? ', with the game from ' + SITE : ''}`));
 process.on('SIGTERM', () => { for (const r of riders) r.ws.close(1001, 'back in a moment'); setTimeout(() => process.exit(0), 500); });

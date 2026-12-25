@@ -42,7 +42,7 @@ export class Bike {
   place(x, z, yaw) { this.pos.set(x, 0, z); this.yaw = this.camYaw = yaw; this.v = 0; this.steer = this.lean = 0; this.y = this.s.height(x, z); this.vy = 0; this.look = this.camPitch = 0; this.feel.reset(); }
   fwd() { return [Math.sin(this.yaw), -Math.cos(this.yaw)]; } // yaw is a compass bearing
   update(dt, I, bus) {
-    const surf = this.s.surface(this.pos.x, this.pos.z), grass = surf === 2 || surf === 3; this.stand = damp(this.stand, I.sprint && I.go ? 1 : 0, 5, dt); const top = lerp(9.8, 15, this.stand) * (grass ? .7 : 1); this.effort = damp(this.effort, I.go ? 1 : 0, 4, dt);
+    const surf = this.s.surface(this.pos.x, this.pos.z), grass = surf === 2 || surf === 3; this.stand = damp(this.stand, I.sprint && I.go ? 1 : 0, 5, dt); const top = lerp(9.8, 15, this.stand) * (this.boost || 1) * (grass ? .7 : 1); this.effort = damp(this.effort, I.go ? 1 : 0, 4, dt);
     if (this.air <= 0) { let a = I.go ? 4.6 * (1 + this.stand * .45) * clamp(1.08 - this.v / top, -.4, 1) : 0; a -= .055 + this.v * this.v * .002 + (grass ? .35 : 0) * clamp(this.v, 0, 1); if (I.brake) { a -= this.v > .05 ? 7.6 : 0; if (this.v < .15) a = Math.max(a, -1); } if (I.skid && this.v > 2) a -= 3.4; this.v += a * dt; if (I.brake && this.v < .1 && !I.go) this.v = damp(this.v, I.brakeHeld > .7 ? -1 : 0, 3, dt); else if (this.v < 0) this.v = I.brake ? this.v : Math.min(0, this.v + 2 * dt); }
     this.skid = damp(this.skid, I.skid && this.v > 2 ? 1 : 0, 8, dt);
     // steer sets a lean; the lean sets the turn, as on a real bike

@@ -20,7 +20,7 @@ ENV NODE_ENV=production SITE=/app/site
 ENV MAX_RIDERS=70
 COPY world/package.json world/package-lock.json ./
 RUN npm ci --omit=dev
-COPY world/server.mjs world/wire.mjs ./
+COPY world/server.mjs world/tag.mjs world/wire.mjs ./
 COPY --from=game /app/dist site
 USER node
 EXPOSE 8080
